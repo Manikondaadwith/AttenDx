@@ -2,6 +2,14 @@
 
 Production is at [atten-dx.vercel.app](https://atten-dx.vercel.app/). The browser workflow uses experimental proxies for the model’s HBN and NIH behavioral inputs. The original source path remains available separately through its existing deployment routes.
 
+## Gmail OAuth durability
+
+Google issues seven-day refresh tokens for External OAuth apps in Testing that request Gmail access. Moving the correct project to an eligible production configuration removes that fixed Testing limit for newly issued grants. Refresh tokens can still expire or be revoked. Gmail `gmail.send` is a sensitive, send-only scope. Google's production verification requirements and limited personal-use exception depend on who authorizes the app. AttenDx currently uses one server-side Gmail sender. [Google token expiration policy](https://developers.google.com/identity/protocols/oauth2#expiration) · [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes) · [Sensitive scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification)
+
+The last verified delivery was the live report attachment documented below. Brave listed the existing AttenDx tabs, but opening Google Auth Platform and reconnecting Playwright both timed out. The current project, publishing status, brand, configured scopes and verification state could not be confirmed. The audit made no OAuth or Space configuration changes.
+
+To complete migration, open the correct Google Auth Platform project in Brave Beta and approve the Playwright connection for its tab. Verify Audience, Branding, Clients, Data Access and Verification Center. If Google requires verification, supply the real operator details, an approved public privacy policy and domain ownership evidence. After publishing, authorize the same Gmail sender with the send-only scope and offline access. Validate the new refresh token with the existing OAuth client before updating `GMAIL_REFRESH_TOKEN` in the private Space. Keep the old grant active through the cutover and verify one authorized live delivery before retiring it.
+
 ## 29 November 2026 production assessment verified
 
 - The owner confirmed authorization for the saved recordings. Changed the saved assessment’s delivery preference to PDF attachment under that authorization and retried through the authenticated production gateway. The API returned 202 and reused the existing job ID. The job progressed through EEG preprocessing, MRI preprocessing and report generation, then completed. Existing recordings and completed cognitive tasks were reused.
