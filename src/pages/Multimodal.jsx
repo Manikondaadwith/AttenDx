@@ -221,11 +221,13 @@ function Recording({ stage, data, heading, busy, checking, accepted, onUpload, o
 
 // ATTENDX_AUTO_ANALYSIS_V1
 function DeliveryPreference({data, busy, onDelivery}) {
+  const mode = data.email_attachment_available ? "pdf_attachment" : "secure_link";
+  const labelMode = data.email_delivery === "disabled" ? mode : data.email_delivery;
   return <div className="amfn-email-pref">
     <label className="amfn-check">
-      <input type="checkbox" checked={data.email_delivery==="secure_link"} disabled={!data.email_available || busy}
-        onChange={event=>onDelivery(event.target.checked ? "secure_link" : "disabled")}/>
-      <span>Email a sign-in link to {data.verified_email} when my report is ready</span>
+      <input type="checkbox" checked={data.email_delivery!=="disabled"} disabled={!data.email_available || busy}
+        onChange={event=>onDelivery(event.target.checked ? mode : "disabled")}/>
+      <span>{labelMode==="pdf_attachment" ? "Email my report as a PDF attachment" : "Email a sign-in link"} to {data.verified_email} when it’s ready</span>
     </label>
     {!data.email_available && <p className="amfn-helper">Email delivery is unavailable until the operator configures the public HTTPS application URL.</p>}
   </div>;
@@ -277,11 +279,11 @@ function Cognitive({ stage, data, heading, onChoose, onBack, onPdf, onSelectHist
 }
 
 function DeliveryNote({ job, onRetry, busy }) {
-  if (!job || job.email_delivery !== "secure_link") return null;
+  if (!job || !["secure_link", "pdf_attachment"].includes(job.email_delivery)) return null;
   const copy = {
     pending:"Sending your report to your email…",
     sending:"Sending your report to your email…",
-    sent:"Report access link sent to your email.",
+    sent:job.email_delivery === "pdf_attachment" ? "Report PDF sent to your email." : "Report access link sent to your email.",
     failed:"Unable to send report email.",
   }[job.email_status];
   return copy && <p className="amfn-delivery-note" role="status"><Mail size={15} aria-hidden="true"/>{copy}

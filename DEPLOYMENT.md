@@ -6,6 +6,8 @@ The existing Hobby Vercel project uses the checked-in `vercel.json` command to e
 
 The private Space runs the cloud upload, Turso, Gmail and ZeroGPU integrations. Retrieve the current Space revision with an authorized Hugging Face credential before making backend changes. The local SQLite backend and the private Space have different infrastructure adapters. Keep the Space private and pin the scientific artifacts separately from application source.
 
+Set `ATTENDX_HF_WORKER_TOKEN` as a private Space secret with read access to that Space for Gradio dispatch. Use the private worker dispatch diagnostic to check the credential without consuming GPU quota. For approved emailed attachments, set `ATTENDX_ALLOW_GMAIL_REPORT_ATTACHMENTS=true` and select the PDF delivery preference for the assessment. Existing secure-link preferences remain link-only.
+
 Required private settings include `AUTH_TOKEN_SECRET`, `AUTH_EMAIL_OTP_SECRET`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `ATTENDX_AUTH_DB_PATH` and `ATTENDX_UPLOAD_DIR`. Optional settings include `ATTENDX_PUBLIC_APP_URL`, `ATTENDX_SCIENTIFIC_PYTHON`, `ATTENDX_MRI_DEVICE`, `ATTENDX_SCIENCE_THREADS`, `ATTENDX_SCIENCE_TIMEOUT_SECONDS`, `ATTENDX_SCIENCE_START_FREE_MIB` and `ATTENDX_SCIENCE_STOP_FREE_MIB`.
 
 Do not use the local database or uploads. Create deployment database and private storage with account isolation, backups and the retention policy.

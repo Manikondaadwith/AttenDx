@@ -2,6 +2,26 @@
 
 Production is at [atten-dx.vercel.app](https://atten-dx.vercel.app/). The browser workflow uses experimental proxies for the model’s HBN and NIH behavioral inputs. The original source path remains available separately through its existing deployment routes.
 
+## 29 November 2026 follow-up
+
+- Production serves Vercel deployment `dpl_411NQjDux7ipaamNRk2cLdYar5Ab`. The private Hugging Face Space is running revision `8503aebcf7d5cc9b11df65b78f51756fac5dfb52`. The prior Space revision was `c30ea2897e211c2695a02937504d29296451c9ad`. The source snapshot and runtime logs confirmed that the previous Turso short-transaction patch had deployed. A full job is still needed to test durable claim, heartbeat, persistence and retry with the repaired credential.
+- The configured `ATTENDX_HF_WORKER_TOKEN` returned 401 from Hugging Face identity and 404 from private Gradio configuration, MRI submission and CPU submission. The restored CLI credential successfully accessed the same routes and completed a CPU callback. Production now checks MRI worker access before starting EEG computation. The worker still needs a replacement credential with read access scoped to the private Space.
+- An authenticated live ZeroGPU test used the checksum-pinned public template. DeepMRIPrep completed in 12.834 seconds of GPU callback work and 15.02 seconds from API submission. It produced the 113 × 137 × 113 aligned map, a finite 224181-voxel vector and all three tissue files. The optional tissue composition summary was unavailable for this fixture. The test used the CLI credential and exercised the MRI computation independently of the report worker.
+- The deployed frozen model passed 171 numerical checks over three synthetic feature cases with eight ensemble members. Maximum absolute error was `2.98e-7` at tolerance `1e-6`. Threshold and decision ties matched. This probe did not process raw recordings.
+- Local and cloud report delivery now support a distinct PDF preference. Existing link-only preferences are preserved. Attachments require the deployment’s operator opt-in, the user’s PDF opt-in, active consent and a verified recipient. The MIME test confirmed PDF bytes, preference enforcement and one delivery under normal completion. Local tests passed with 32 backend and 37 frontend tests, the build passed, and the read-only Vercel smoke check passed. Live Gmail attachment receipt remains unverified.
+- Playwright MCP initialized from the configured extension server. The default connection looked in the Chrome profile. Explicitly selecting the running Brave Beta and its existing Default profile found the installed extension, but the approval window expired before tab access was granted. No additional browser or profile was started.
+- Vercel remains on Hobby. The Space remained private on ZeroGPU, and the CLI identified a non-Pro owner. The private storage bucket reported 197,894,772 bytes. No hardware, access policy or billing settings were changed.
+
+### Current actions needed
+
+1. In the Brave Beta Playwright connection tab, click **Allow & select** and select the existing AttenDx, Hugging Face and Gmail tabs. The integration must target the installed Brave Beta executable at `/usr/bin/brave-beta`.
+2. Create a fine-grained Hugging Face token with read access to `manikondaadwith/attendx-backend` and place it in the Space’s **Settings → Variables and secrets** as `ATTENDX_HF_WORKER_TOKEN`. Keep the token in that secret store. After the Space restarts, the private **Check report worker dispatch** diagnostic should show identity and CPU route/stream acceptance and MRI schema validation. Retry an authorized fixture on the saved inputs.
+3. If attachments are authorized for this deployment’s data, enable `ATTENDX_ALLOW_GMAIL_REPORT_ATTACHMENTS=true` in the Space. Verify PDF opt-in and delivery using a synthetic or public assessment and the verified owner inbox. The original HBN path requires its own authorization.
+
+For this follow-up, roll Vercel back to `dpl_7793SruJmw5fKa8TxZbFF5FRZ3Mh` and revert the Space source to the contents of `c30ea2897e211c2695a02937504d29296451c9ad` in a new Space commit. Keep the database and bucket mounted and preserve existing secrets and recordings.
+
+## Earlier deployment record
+
 ## Revisions and changes
 
 - The initial Vercel production deployment was `dpl_3tdAHyqvSpvfWgWXDkHKRoAhsk7p`, with entry bundle `index-C4huxrMW.js`. It matched the build from the local staging snapshot.

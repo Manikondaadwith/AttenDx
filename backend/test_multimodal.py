@@ -338,3 +338,35 @@ class MultimodalTests(unittest.TestCase):
         for endpoint in (f"/api/reports/{report_id}",f"/api/reports/{report_id}/pdf","/api/analysis-jobs/job"):
             self.assertEqual(self.client.get(endpoint,headers=self.other).status_code,404)
         self.assertEqual(self.client.get("/api/analysis-jobs/job",headers=self.owner).json()["email_status"],"sent")
+
+    def test_pdf_delivery_requires_explicit_attachment_preference(self):
+        self.assertEqual(self.save_details().status_code, 200)
+        with patch.dict("os.environ", {"ATTENDX_ALLOW_GMAIL_REPORT_ATTACHMENTS": "false"}):
+            denied = self.client.put(self.path + "/delivery", headers=self.owner, json={"mode": "pdf_attachment"})
+        self.assertEqual(denied.status_code, 409)
+        with patch.dict("os.environ", {"ATTENDX_ALLOW_GMAIL_REPORT_ATTACHMENTS": "true"}):
+            accepted = self.client.put(self.path + "/delivery", headers=self.owner, json={"mode": "pdf_attachment"})
+            self.assertEqual(accepted.status_code, 200)
+            self.assertEqual(accepted.json()["email_delivery"], "pdf_attachment")
+            with closing(auth.db()) as db, db:
+                participant = db.execute("SELECT participant_id FROM assessment_sessions WHERE session_id=?",
+                                         (self.session_id,)).fetchone()[0]
+                db.execute("""INSERT INTO analysis_runs(run_id,owner_user_id,participant_id,session_id,status,started_at)
+                    VALUES ('pdf-run','owner',?,?,'completed','1')""", (participant, self.session_id))
+                db.execute("""INSERT INTO classification_reports(report_id,run_id,owner_user_id,participant_id,session_id,
+                    model_version,created_at,report_json) VALUES ('pdf-report','pdf-run','owner',?,?,'frozen-fixture','1','{}')""",
+                           (participant, self.session_id))
+                db.execute("""INSERT INTO report_jobs(job_id,session_id,owner_user_id,fingerprint,inputs_json,created_at,
+                    kind,status,report_id,email_delivery) VALUES
+                    ('pdf-job',?,'owner','fixture','{}','1','multimodal','completed','pdf-report','pdf_attachment')""",
+                           (self.session_id,))
+            pdf = b"%PDF-1.4\n%%EOF\n"
+            with closing(auth.db()) as db, patch.object(report_jobs, "render_pdf", return_value=pdf), patch.object(report_jobs, "send_email") as send:
+                self.assertTrue(report_jobs.deliver_next(db))
+                self.assertFalse(report_jobs.deliver_next(db))
+            send.assert_called_once()
+            message = send.call_args.args[0]
+            self.assertEqual(message["To"], "owner@example.invalid")
+            attachment, = list(message.iter_attachments())
+            self.assertEqual(attachment.get_content_type(), "application/pdf")
+            self.assertEqual(attachment.get_payload(decode=True), pdf)

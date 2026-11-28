@@ -250,7 +250,11 @@ def public_app_url():
     return None
 
 
-def report_email(address, report_id):
+def attachments_allowed():
+    return os.getenv("ATTENDX_ALLOW_GMAIL_REPORT_ATTACHMENTS", "").strip().lower() == "true"
+
+
+def report_email(address, report_id, pdf=None):
     base = public_app_url()
     if not base:
         raise ValueError("A trusted HTTPS report URL is required.")
@@ -265,7 +269,25 @@ def report_email(address, report_id):
                      f'<p>{escape(intro)}</p><p><a href="{escape(link, quote=True)}">View report</a></p>'
                      '<p>AttenDx · Research use only</p>')
     message["Message-ID"] = f"<{report_id}@attendx.local>"
+    if pdf is not None:
+        message.add_attachment(pdf, maintype="application", subtype="pdf", filename="AttenDx-report.pdf")
     return message
+
+
+def report_mail_pdf(conn, report_id, owner):
+    from report_visual_api import artifact_folder
+
+    row = conn.execute("""SELECT r.report_json,r.created_at,r.session_id,r.owner_user_id
+        FROM classification_reports r JOIN analysis_runs a ON a.run_id=r.run_id
+        WHERE r.report_id=? AND r.owner_user_id=? AND a.status='completed'""",
+                       (report_id, owner)).fetchone()
+    if not row:
+        raise ValueError("Report unavailable for email delivery.")
+    report = json.loads(row["report_json"])
+    pdf = render_pdf(report, row["created_at"], report_id, artifact_folder(conn, row, report))
+    if not pdf.startswith(b"%PDF-") or len(pdf) > 4_000_000:
+        raise ValueError("Invalid report PDF or attachment above limit.")
+    return pdf
 
 
 def run_next(conn):
@@ -311,7 +333,7 @@ def run_next(conn):
         with conn:
             conn.execute("BEGIN IMMEDIATE")
             claimed = conn.execute("""UPDATE report_jobs SET status='completed',phase='completed',report_id=?,
-                email_status=CASE WHEN kind='multimodal' AND email_delivery='secure_link' THEN 'pending' ELSE 'disabled' END
+                email_status=CASE WHEN kind='multimodal' AND email_delivery IN ('secure_link','pdf_attachment') THEN 'pending' ELSE 'disabled' END
                 WHERE job_id=? AND status='running' AND lease_until=? AND lease_until>?""",
                 (report_id, job["job_id"], lease, time.time())).rowcount
             if claimed:
@@ -343,15 +365,15 @@ def run_next(conn):
 def deliver_next(conn):
     now = time.time()
     conn.execute("BEGIN IMMEDIATE")
-    row = conn.execute("""SELECT j.job_id,j.email_attempts,r.report_id,u.email
+    row = conn.execute("""SELECT j.job_id,j.email_attempts,j.email_delivery,j.owner_user_id,r.report_id,u.email
         FROM report_jobs j JOIN classification_reports r ON r.report_id=j.report_id
             AND r.owner_user_id=j.owner_user_id AND r.session_id=j.session_id AND r.model_version<>?
         JOIN analysis_runs a ON a.run_id=r.run_id AND a.status='completed'
         JOIN assessment_sessions s ON s.session_id=j.session_id AND s.owner_user_id=j.owner_user_id
             AND s.consent_status='acknowledged'
-        JOIN multimodal_intake m ON m.session_id=j.session_id AND m.email_delivery='secure_link'
+        JOIN multimodal_intake m ON m.session_id=j.session_id AND m.email_delivery=j.email_delivery
         JOIN users u ON u.user_id=j.owner_user_id AND u.email_verified=1
-        WHERE j.kind='multimodal' AND j.email_delivery='secure_link'
+        WHERE j.kind='multimodal' AND j.email_delivery IN ('secure_link','pdf_attachment')
             AND j.status='completed' AND j.email_status IN ('pending','sending') AND j.next_email_at<=?
         ORDER BY j.created_at LIMIT 1""", (VERSION, now)).fetchone()
     if row:
@@ -363,15 +385,20 @@ def deliver_next(conn):
         # Recheck the verified recipient and permission immediately before using SMTP.
         current = conn.execute("""SELECT u.email FROM report_jobs j
             JOIN users u ON u.user_id=j.owner_user_id AND u.email_verified=1
-            JOIN multimodal_intake m ON m.session_id=j.session_id AND m.email_delivery='secure_link'
+            JOIN multimodal_intake m ON m.session_id=j.session_id AND m.email_delivery=j.email_delivery
             JOIN assessment_sessions s ON s.session_id=j.session_id AND s.owner_user_id=j.owner_user_id
                 AND s.consent_status='acknowledged'
-            WHERE j.job_id=? AND j.email_delivery='secure_link' AND j.email_status='sending' AND j.next_email_at=?""",
-            (row["job_id"], now + 90)).fetchone()
+            WHERE j.job_id=? AND j.email_delivery=? AND j.email_status='sending' AND j.next_email_at=?""",
+            (row["job_id"], row["email_delivery"], now + 90)).fetchone()
         if not current or current["email"] != row["email"]:
             status = "failed"
         else:
-            send_email(report_email(current["email"], row["report_id"]))
+            pdf = None
+            if row["email_delivery"] == "pdf_attachment":
+                if not attachments_allowed():
+                    raise ValueError("Report attachment delivery unavailable.")
+                pdf = report_mail_pdf(conn, row["report_id"], row["owner_user_id"])
+            send_email(report_email(current["email"], row["report_id"], pdf))
             status = "sent"
     except Exception as exc:
         log.warning("Report email attempt failed for %s (%s)",row["job_id"],type(exc).__name__)

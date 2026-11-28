@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from auth import db
 from participants import current_user, session_summary
-from report_jobs import complete_tasks, public_app_url
+from report_jobs import attachments_allowed, complete_tasks, public_app_url
 from model3_intake import COGNITION_BLOCKER, scientific_inputs, select_source
 from compatible_pdf import attach_signed_pdf
 
@@ -45,7 +45,7 @@ class Details(BaseModel):
 
 
 class Delivery(BaseModel):
-    mode: Literal["disabled", "secure_link"]
+    mode: Literal["disabled", "secure_link", "pdf_attachment"]
 
 
 def owned_session(conn, session_id, owner):
@@ -100,6 +100,7 @@ def collection(conn, session, owner):
         "history": [{"source_id": source["source_id"], "assessment_date": source["assessment_date"], "pdf_available": bool(source["issued_pdf_sha256"])} for source in sources],
         "history_reason": HISTORY_BLOCKER,
         "email_delivery": row["email_delivery"] if row else "disabled",
+        "email_attachment_available": attachments_allowed(),
         "email_available": bool(public_app_url()),
         "verified_email": conn.execute("SELECT email FROM users WHERE user_id=? AND email_verified=1", (owner,)).fetchone()["email"],
         "can_begin": not blockers and session["status"] not in ("cancelled", "completed"),
@@ -145,8 +146,10 @@ def save_delivery(session_id: str, body: Delivery, authorization: str | None = H
         conn.execute("BEGIN IMMEDIATE")
         session = owned_session(conn, session_id, owner)
         ensure_editable(conn, session)
-        if body.mode == "secure_link" and not public_app_url():
+        if body.mode != "disabled" and not public_app_url():
             raise HTTPException(409, "Secure report links are unavailable in this installation.")
+        if body.mode == "pdf_attachment" and not attachments_allowed():
+            raise HTTPException(409, "Report attachments are unavailable in this installation.")
         if not conn.execute("UPDATE multimodal_intake SET email_delivery=? WHERE session_id=?", (body.mode, session_id)).rowcount:
             raise HTTPException(409, "Save the analysis details first.")
         return collection(conn, session, owner)
@@ -192,8 +195,9 @@ def retry_email(session_id: str, authorization: str | None = Header(default=None
             raise HTTPException(409, "Secure report-link delivery is unavailable in this installation.")
         updated = conn.execute("""UPDATE report_jobs SET email_status='pending',email_attempts=0,next_email_at=0
             WHERE session_id=? AND owner_user_id=? AND kind='multimodal' AND status='completed'
-            AND email_status='failed' AND email_delivery='secure_link'
-            AND EXISTS (SELECT 1 FROM multimodal_intake WHERE session_id=? AND email_delivery='secure_link')""",
+            AND email_status='failed' AND email_delivery IN ('secure_link','pdf_attachment')
+            AND EXISTS (SELECT 1 FROM multimodal_intake m
+                WHERE m.session_id=? AND m.email_delivery=report_jobs.email_delivery)""",
             (session_id, owner, session_id)).rowcount
         if not updated:
             raise HTTPException(409, "There is no failed delivery to retry.")
