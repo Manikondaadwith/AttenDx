@@ -1,0 +1,109 @@
+.mri-results {--mri-dark:#102920;--mri-frame:#0b1813;--mri-warm:#e79a61;--mri-cool:#76d2b4}
+.mri-map-card {background:#f0f5ef;margin-bottom:14px}
+.mri-preview-note {margin:-4px 0 12px;color:#52645c;font-size:.81rem}
+.mri-results .mri-open {display:inline-flex;align-items:center;gap:7px;background:#f8faf7;color:#21463a;border:1px solid #bbcfc2;border-radius:9px;padding:7px 11px;font:inherit;font-size:.87rem;cursor:pointer}
+.mri-main-viewer,.mri-dialog-view {background:var(--mri-dark);color:#f3f8f4;border-radius:13px;padding:12px}
+.mri-main-viewer {display:grid;grid-template-columns:minmax(0,2.3fr) minmax(190px,1fr);gap:16px}
+.mri-planes {display:grid;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);gap:10px;min-width:0;height:clamp(278px,42cqw,435px)}
+.mri-planes-secondary {display:grid;grid-template-rows:repeat(2,minmax(0,1fr));gap:10px;min-width:0;min-height:0}
+.mri-slice {min-height:0;min-width:0;margin:0;display:grid;grid-template-rows:minmax(0,1fr) auto;border:1px solid #436356;border-radius:11px;background:var(--mri-frame);overflow:hidden}
+.mri-slice-area {container-type:size;display:grid;place-items:center;min-width:0;min-height:0}
+.mri-plane {width:min(100cqw,calc(100cqh * var(--plane-aspect)));aspect-ratio:var(--plane-aspect);position:relative;overflow:hidden}
+.mri-plane-target {display:block;position:absolute;inset:0;overflow:hidden;width:100%;border:0;padding:0;border-radius:0;background:#0b1813;color:inherit;cursor:crosshair}
+.mri-plane-target:focus-visible {outline:2px solid var(--mri-cool);outline-offset:-2px}
+.mri-slice:not(.mri-slice-primary) .mri-plane-target {cursor:zoom-in}
+.mri-dialog .mri-slice-primary .mri-plane-target {touch-action:none}
+.mri-plane-frame {position:absolute;inset:0;pointer-events:none}
+.mri-plane-frame img {position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+.mri-plane-frame .mri-overlay {image-rendering:pixelated}
+.mri-cross-h,.mri-cross-v {position:absolute;border-color:#e5f6ea80;border-style:dashed}
+.mri-cross-h {left:0;right:0;border-width:1px 0 0}
+.mri-cross-v {top:0;bottom:0;border-width:0 0 0 1px}
+.mri-target-ring {position:absolute;transform:translate(-50%,-50%);width:12px;height:12px;border:1px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #12261d}
+.mri-direction {position:absolute;padding:1px 4px;border-radius:4px;background:#0c1c15c9;color:#ebf6ef;font-size:.68rem;font-weight:750;pointer-events:none}
+.mri-side-0 {left:3px;top:50%;transform:translateY(-50%)}
+.mri-side-1 {right:3px;top:50%;transform:translateY(-50%)}
+.mri-side-2 {top:3px;left:50%;transform:translateX(-50%)}
+.mri-side-3 {bottom:3px;left:50%;transform:translateX(-50%)}
+.mri-slice figcaption {display:flex;justify-content:center;padding:2px 3px 5px}
+.mri-slice figcaption button {padding:3px 9px;border:1px solid #44695b;color:#eaf6ed;background:#1c4033;border-radius:20px;font:inherit;font-size:clamp(.65rem,1.3cqw,.82rem);cursor:pointer}
+.mri-slice figcaption span {color:#c9ddd0}
+.mri-slice-empty {font-size:.8rem;color:#c8dbce;text-align:center;padding:6px}
+.mri-annotation {border-left:1px solid #547466;padding:10px 2px 7px 15px;align-self:stretch;min-width:0}
+.mri-annotation h4 {font-size:1rem;color:#fff;margin:0 0 12px}
+.mri-annotation>p {font-size:.83rem;color:#d5e6db}
+.mri-location {display:grid;gap:5px;background:#f7f4eb;color:#25362e;border-radius:10px;padding:11px 10px}
+.mri-location strong,.mri-location>span {display:flex;align-items:center;gap:7px}
+.mri-location strong {font-size:.93rem;overflow-wrap:anywhere}
+.mri-location small {font-size:.77rem;color:#51635a}
+.mri-location>span {font-size:.75rem;justify-content:space-between}
+.mri-location b {font-variant-numeric:tabular-nums}
+.mri-location i,.mri-legend i {width:11px;height:11px;border-radius:50%;flex:none;background:var(--mri-cool)}
+.mri-location i[data-positive=true],.mri-legend i[data-positive=true] {background:var(--mri-warm)}
+.mri-legend {display:grid;gap:14px;border-top:1px solid #638274;margin-top:18px;padding-top:17px}
+.mri-legend>div {display:flex;align-items:flex-start;gap:8px}
+.mri-legend i {width:15px;height:15px;border-radius:4px;margin-top:3px}
+.mri-legend p {display:grid;gap:3px;margin:0;color:#f2f6f3;font-size:.82rem}
+.mri-legend small {color:#cadbd0;font-size:.76rem;line-height:1.35}
+.mri-map-footer {display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;padding-top:9px;color:#4d6158}
+.mri-map-footer>small,.mri-space {font-size:.76rem}
+.mri-overlay-controls {display:flex;gap:11px;align-items:center;flex-wrap:wrap;font-size:.79rem}
+.mri-overlay-controls label {display:flex;gap:5px;align-items:center}
+.mri-results input[type=range],.mri-results input[type=checkbox] {accent-color:#326953}
+.mri-overlay-controls input[type=range] {width:68px;min-width:0;margin:0}
+.mri-lower {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.mri-tissue-body {display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.2fr);gap:13px;align-items:center}
+.mri-tissue-image {display:grid;place-items:center;align-content:center;min-width:0;margin:0;gap:5px}
+.mri-tissue-image img {width:100%;max-height:195px;object-fit:contain}
+.mri-tissue-image figcaption {font-size:.72rem;border-radius:12px;background:#e9f0e9;color:#2e5748;padding:3px 7px;text-align:center}
+.mri-tissue-empty {color:#52645c;text-align:center;font-size:.75rem;min-height:80px;display:grid;place-items:center}
+.mri-tissue-data {border-left:1px solid #dde6de;padding-left:12px;min-width:0}
+.mri-tiv {display:grid;gap:1px;margin:0 0 7px}
+.mri-tiv span {font-size:.79rem;color:#4c6057}
+.mri-tiv strong {color:#163d33;font-size:clamp(.94rem,2.9cqw,1.58rem);font-variant-numeric:tabular-nums}
+.mri-tissue-legend button {display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:6px;text-align:left;align-items:start;width:100%;padding:6px 2px;background:none;border:0;border-bottom:1px solid #e2e9e2;color:#273330;font:inherit;font-size:.74rem;cursor:pointer}
+.mri-tissue-legend button[aria-pressed=true] {background:#edf5ee}
+.mri-tissue-legend button:disabled {opacity:1;cursor:default}
+.mri-tissue-legend span {display:grid;gap:1px}
+.mri-tissue-legend small {color:#52645c}
+.mri-tissue-legend i {width:12px;height:12px;border-radius:3px;background:var(--tissue);margin-top:1px}
+.mri-tissue-bar {border-radius:9px;display:flex;overflow:hidden;height:9px;margin-top:10px}
+.mri-tissue-bar i {height:100%}
+.mri-feature-rows {display:grid;gap:3px;margin-top:9px}
+.mri-feature {display:grid;grid-template-columns:minmax(105px,1fr) minmax(0,1.2fr) 47px;gap:8px;text-align:left;align-items:center;width:100%;padding:7px 4px;border:1px solid transparent;border-radius:8px;background:none;color:#273330;font:inherit;font-size:.79rem;cursor:pointer}
+.mri-feature[aria-pressed=true] {background:#edf5ee;border-color:#d9e7dc}
+.mri-feature span:first-child {display:grid;line-height:1.3}
+.mri-feature small {color:#52645c}
+.mri-feature .eeg-delta {text-align:right}
+.mri-muted {color:#52645c;font-size:.86rem}
+.mri-dialog {width:min(900px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;border:1px solid #c6d7ca;border-radius:14px;padding:14px;background:#f7f8f4;color:#273330}
+.mri-dialog::backdrop {background:#0e251bc2}
+.mri-dialog-heading,.mri-dialog-modes,.mri-advanced-controls {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.mri-dialog-heading {margin-bottom:8px}
+.mri-dialog-heading h3 {margin:0}
+.mri-dialog-heading button {display:grid;place-items:center}
+.mri-dialog-modes {justify-content:flex-start;margin-bottom:8px}
+.mri-dialog button:not(.mri-plane-target):not(.mri-slice figcaption button) {color:#24473a;background:#fff;border:1px solid #cadbd0;border-radius:7px;padding:4px 8px;cursor:pointer}
+.mri-dialog button[aria-pressed=true]:not(.mri-slice figcaption button) {background:#2e5a48;color:white}
+.mri-space {color:#d0e0d5;margin:0 0 7px}
+.mri-dialog .mri-planes {height:clamp(235px,48vh,480px)}
+.mri-advanced-controls {justify-content:flex-start;padding:10px 0}
+.mri-advanced-controls label {display:grid;gap:3px;color:#3d5549;font-size:.8rem;min-width:78px}
+.mri-advanced-controls input {width:96px;max-width:100%;margin:0}
+.mri-pan-buttons {display:flex;gap:3px}
+.mri-results button:focus-visible,.mri-dialog button:focus-visible {outline:2px solid #5e9a86;outline-offset:1px}
+@container (max-width:760px) {
+  .mri-main-viewer {grid-template-columns:minmax(0,1fr);gap:8px}
+  .mri-annotation {border-left:0;border-top:1px solid #557062;padding:10px 3px 0}
+  .mri-legend {grid-template-columns:repeat(2,minmax(0,1fr));margin-top:10px;padding-top:9px}
+}
+@container (max-width:640px) {.mri-lower {grid-template-columns:minmax(0,1fr)}}
+@container (max-width:435px) {
+  .mri-planes {height:auto;grid-template-columns:minmax(0,1fr)}
+  .mri-planes>.mri-slice {min-height:260px}
+  .mri-planes-secondary {grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(134px,auto)}
+  .mri-dialog .mri-planes {height:auto}
+  .mri-dialog .mri-planes>.mri-slice {min-height:182px}
+  .mri-dialog .mri-planes-secondary {grid-template-rows:minmax(104px,auto)}
+}
+@media print {.mri-map-card,.mri-lower>article {break-inside:avoid}.mri-dialog,.mri-overlay-controls {display:none!important}.mri-main-viewer {print-color-adjust:exact}}

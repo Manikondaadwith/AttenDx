@@ -1,0 +1,105 @@
+{
+  "upstream_commit": "a2974b461b28ab77956d9511a21a89891bb7f208",
+  "files": {
+    "models/brain_extraction_bbox_model.pt": [
+      8701922,
+      "9e30dfe36e691376b5b5a4f88a84bd612754c329"
+    ],
+    "models/brain_extraction_model.pt": [
+      8698000,
+      "2a3522a1a3ee0e20bbaaf04adc5dfae524b38479"
+    ],
+    "models/segmentation_model.pt": [
+      5781128,
+      "cce8c2bbd6a915acafe6b2b01bafebea32137cce"
+    ],
+    "models/segmentation_nogm_model.pt": [
+      5779790,
+      "7f7063379dd254099aa70a4b88c06d114c8120b3"
+    ],
+    "models/segmentation_patch_0_model.pt": [
+      5787548,
+      "64800a4b3f56c81ad41dfb932e2d31abdabf752a"
+    ],
+    "models/segmentation_patch_10_model.pt": [
+      5787854,
+      "809aae111cdd63d5cf42d5a7811d0253b38c1935"
+    ],
+    "models/segmentation_patch_11_model.pt": [
+      5787854,
+      "3265a897485f4f8276b51fb3143ffad4e45d2911"
+    ],
+    "models/segmentation_patch_12_model.pt": [
+      5787918,
+      "2a9fc1a24af57f092f5dadb7917c902bd48505d7"
+    ],
+    "models/segmentation_patch_13_model.pt": [
+      5788870,
+      "96d6368f001458f161f280a491fe2fd2c200ac4b"
+    ],
+    "models/segmentation_patch_14_model.pt": [
+      5789318,
+      "92d1dba8ed0fc640992ac976a66e51956c1e4a54"
+    ],
+    "models/segmentation_patch_15_model.pt": [
+      5789126,
+      "c0291514a94d72df7350f18ddc389f8295c43c96"
+    ],
+    "models/segmentation_patch_16_model.pt": [
+      5789382,
+      "6c78157c42ebde4372a53d38a93bba1c61af713c"
+    ],
+    "models/segmentation_patch_17_model.pt": [
+      5789446,
+      "eb68fdb4461813f61802507ee146f2693da352f4"
+    ],
+    "models/segmentation_patch_1_model.pt": [
+      5787924,
+      "2e54ded47cd3b6c3af790eafddbd68c96eb30689"
+    ],
+    "models/segmentation_patch_2_model.pt": [
+      5788692,
+      "1a83e2d2af04c86256080c8dcfeb5c0b101704a1"
+    ],
+    "models/segmentation_patch_3_model.pt": [
+      5788372,
+      "d11770ac6bc621c95af525e3d15abda21b53aa04"
+    ],
+    "models/segmentation_patch_4_model.pt": [
+      5788820,
+      "c385f41a8e90fda57a8abc13fb184ed3a3e4c14d"
+    ],
+    "models/segmentation_patch_5_model.pt": [
+      5788692,
+      "8f46134289d0268660a774acd391455ad3fec683"
+    ],
+    "models/segmentation_patch_6_model.pt": [
+      5788692,
+      "35ccdf65ca037c43fecd4020909249a022ed9f2b"
+    ],
+    "models/segmentation_patch_7_model.pt": [
+      5787988,
+      "f4d51771651d54d8c57f736a267b32cb5b731907"
+    ],
+    "models/segmentation_patch_8_model.pt": [
+      5787988,
+      "d9efbc0279b2a3cdeef6ad3c35bfa67feca62228"
+    ],
+    "models/segmentation_patch_9_model.pt": [
+      5788372,
+      "7eb4b5f763f840b9d136fe7d6fb6df082a5f03f1"
+    ],
+    "models/warp_model.pt": [
+      90468619,
+      "9f07cbdc6304051403620d325ceddb3e4c83a352"
+    ],
+    "templates/Template_05mm_bet.nii.gz": [
+      11566353,
+      "b5dcaa7269f1702d4066938909ddc0aa70e507f3"
+    ],
+    "templates/Template_4_GS.nii.gz": [
+      4064145,
+      "b183da7cbe15c09962d4527b70c9eb29a15363aa"
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+.ad-aria-mark {
+  display:block;
+  flex:none;
+  width:var(--aria-mark-size);
+  height:var(--aria-mark-size);
+  background:transparent;
+}

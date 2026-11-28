@@ -1,0 +1,60 @@
+/* Application sizing at normal browser zoom. Keep task stimuli unchanged. */
+body {font-size:14px;background:#f7f8fa;}
+.login-screen:has(.access-brand) {padding:24px 16px;}
+.login-screen .login-card:has(.access-brand) {max-width:420px;padding:26px 30px;border-radius:18px;}
+.login-screen .access-brand {margin-bottom:20px;gap:10px;}
+.login-screen .access-brand img {width:34px;height:34px;}
+.login-screen .access-switch {margin-bottom:20px;}
+.login-screen .login-card #login-title {font-size:26px;line-height:1.2;}
+.login-screen .login-card .login-subtitle {font-size:14px;line-height:1.5;margin-bottom:16px;}
+.login-screen .login-form {gap:13px;}
+.login-screen .login-form input:not([type=checkbox]) {min-height:42px;font-size:14px;}
+.login-screen .login-form .terms-check {display:flex!important;align-items:flex-start;gap:9px;margin:0;padding:0;font-size:12px;font-weight:400;line-height:1.5;}
+.login-screen .login-form .terms-check input[type=checkbox] {appearance:auto;flex:0 0 16px;width:16px;height:16px;min-width:16px;min-height:16px;max-width:16px;max-height:16px;margin:2px 0 0;padding:0;box-shadow:none;accent-color:#a6532c;}
+.login-screen .login-form .terms-check span {white-space:normal;}
+.login-screen .terms-inline {display:inline;padding:0;border:0;background:none;color:#94451f;font:inherit;text-decoration:underline;text-underline-offset:2px;}
+.login-screen .terms-read {font-size:12px;font-weight:500;}
+.login-screen .login-form .login-submit {min-height:42px;font-size:14px;}
+.login-screen .access-progress {font-size:12px;margin-bottom:15px;}
+.login-screen .field-error {font-size:12px;}
+.app-shell .topbar {min-height:60px;padding:10px 24px;gap:12px;}
+.app-shell .topbar h1 {font-size:18px;}
+.app-shell .sidebar {background:#fff;border-right:1px solid #e5e7eb;}
+.app-shell .sidebar .brand span {font-size:12px;}
+.app-shell .sidebar .nav-item {min-height:40px;font-size:13px;}
+.app-shell .flow-dashboard {max-width:1160px;padding:24px;}
+.app-shell .flow-welcome {padding:22px 26px;border:1px solid #eee1d5;border-radius:14px;background:linear-gradient(115deg,#fff5eb,#fff 75%);color:#343b42;}
+.app-shell .flow-welcome h2 {font-size:28px;color:#303b43;margin:6px 0;}
+.app-shell .flow-welcome p {font-size:14px;color:#606c76;}
+.app-shell .flow-welcome .eyebrow {color:#a75525;font-size:11px;}
+.app-shell .flow-panel {padding:22px;border-color:#e3e6e8;border-radius:12px;}
+.app-shell .flow-panel h2 {font-size:20px;}
+.app-shell .flow-panel h3 {font-size:16px;}
+.app-shell .flow-panel p {font-size:14px;line-height:1.55;}
+.app-shell .flow-steps article {padding:14px;}
+.app-shell .flow-steps strong {font-size:14px;}
+.app-shell .flow-drop {padding:25px 14px;}
+.app-shell .primary-button,.app-shell .secondary-button {font-size:13px;min-height:38px;padding:9px 14px;}
+.app-shell .behavioral-instruction-card h1 {font-size:28px;}
+.app-shell .behavioral-instruction-card > p {font-size:14px;line-height:1.6;}
+.app-shell .behavioral-instruction-card {padding:28px;}
+.assistant-window.scout-assistant-window {box-shadow:0 12px 38px #24323c1c;border-radius:14px;}
+.assistant-window .scout-panel-header {min-height:56px;padding:10px 12px;}
+.assistant-window .scout-panel-header strong {font-size:15px;}
+.assistant-window .scout-panel-header small {font-size:11px;}
+.assistant-window .scout-message {font-size:13px;padding:9px 11px;line-height:1.55;}
+.assistant-window .scout-markdown,.assistant-window .scout-markdown p,.assistant-window .scout-markdown li {font-size:inherit;line-height:inherit;}
+.assistant-window .scout-suggestions button {font-size:12px;padding:7px 9px;}
+.assistant-window .scout-composer textarea {font-size:14px;min-height:38px;}
+.scout-error button {margin-left:8px;border:0;background:none;color:#8c421f;text-decoration:underline;font:inherit;}
+.flow-route-note {margin:12px 0 0;color:#6b7280;font-size:12px;line-height:1.5;}
+.flow-aside .text-button {font-size:13px;}
+@media(min-width:851px){.app-shell:not(.sidebar-collapsed) .sidebar {width:210px;padding:18px 10px;}}
+@media(max-width:600px){
+ .app-shell .flow-dashboard {padding:16px;}.app-shell .flow-welcome {padding:18px;}.app-shell .flow-welcome h2 {font-size:24px;}
+ .login-screen .login-card:has(.access-brand) {padding:24px;}
+ .login-screen .login-form input:not([type=checkbox]),.assistant-window .scout-composer textarea {font-size:16px;}
+}
+.tour-launch{margin:0 24px 24px}
+.guided-tour-card{position:fixed;right:24px;bottom:24px;z-index:1200;width:min(380px,calc(100vw - 32px));padding:22px;background:#fff;border:1px solid #dec3ad;border-radius:16px;box-shadow:0 12px 40px #24323c25}
+.guided-tour-card small{color:#9b4d26;font-size:11px}.guided-tour-card h2{font-size:18px;margin:10px 0}.guided-tour-card p{font-size:14px;line-height:1.6;color:#606b75}.guided-tour-card>div{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}.guided-tour-card .text-button{margin-right:auto}

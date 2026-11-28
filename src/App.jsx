@@ -1,0 +1,371 @@
+import { ariaSessionKey, clearAriaWindow } from "./services/ariaWindow.js";
+import { clearSignupDraft } from "./services/signupDraft.js";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Layers, X } from "lucide-react";
+import AccountSettings from "./components/AccountSettings.jsx";
+import Login from "./pages/Login.jsx";
+import Multimodal from "./pages/Multimodal.jsx";
+import { reportHref } from "./pages/multimodalState.js";
+import { useMultimodalJobs } from "./services/useMultimodalJobs.js";
+import Overview, { StartButton, WorkspaceLoading, cognitiveHistory } from "./pages/Overview.jsx";
+import Reports from "./pages/Reports.jsx";
+import AttenDxFocus from "./pages/AttenDxFocus.jsx";
+import Analysis from "./pages/Analysis.jsx";
+import { WorkspaceSidebar, WorkspaceTopbar } from "./components/WorkspaceNavigation.jsx";
+import WorkspaceAria from "./components/WorkspaceAria.jsx";
+import ConsentForm from "./components/ConsentForm.jsx";
+import WorkspaceSetup from "./components/WorkspaceSetup.jsx";
+import EvidenceBrief from "./pages/EvidenceBrief.jsx";
+import Help from "./pages/Help.jsx";
+import { createWorkspaceAnalysis, getAnalysisJob, getAssessmentSession, getOnboarding, listClassificationReports, loadResearchWorkspace, recordConsent } from "./services/participantRepository.js";
+import "./pages/workspace.css";
+
+const routes = {
+  multimodal: "Multimodal analysis", cognitive: "Cognitive assessment", history: "Analysis History",
+  help: "Help & guidance", settings: "Account settings", consent: "Consent", tasks: "Tasks",
+  "multimodal-tasks": "Multimodal tasks",
+};
+const pageKeys = Object.fromEntries(Object.entries(routes).map(([key,page])=>[page,key]));
+
+function targetFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.has("research-brief")) return {page:"Research Brief", id:null};
+  if (params.get("analysis-report")) return {page:"Analysis", id:params.get("analysis-report")};
+  if (params.get("analysis-job")) return {page:"Analysis progress", id:params.get("analysis-job")};
+  const route = params.get("workspace");
+  return {page:Object.hasOwn(routes,route) ? routes[route] : "Overview", id:params.get("analysis")};
+}
+
+function SignedIn({account, onSignOut}) {
+  const [target, setTarget] = useState(targetFromUrl);
+  const {page,id} = target;
+  const [workspace, setWorkspace] = useState(null);
+  const [entry, setEntry] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const [entryError, setEntryError] = useState("");
+  const [reportError, setReportError] = useState("");
+  const contentArea = useRef(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const [job, setJob] = useState(null);
+  const [pollError, setPollError] = useState("");
+  const [menu, setMenu] = useState(false);
+  const [collapsed, setCollapsed] = useState(()=>localStorage.getItem("attendx-sidebar-collapsed")==="true");
+  const [mobile, setMobile] = useState(()=>window.innerWidth<=850);
+  const [taskActive, setTaskActive] = useState(false);
+  const active = workspace?.sessions.find(session=>session.session_id===id);
+  const user = {...account, name:entry?.profile?.name || account.name};
+
+  const navigate = useCallback((next, key=null, replace=false) => {
+    const url = new URL(window.location.href);
+    for (const param of ["analysis-report", "analysis-job", "research-brief", "workspace", "analysis"]) url.searchParams.delete(param);
+    url.hash = "";
+    if(next==="Research Brief") url.searchParams.set("research-brief","");
+    if(next==="Analysis" && key) url.searchParams.set("analysis-report",key);
+    if(next==="Analysis progress" && key) url.searchParams.set("analysis-job",key);
+    if(pageKeys[next]) {
+      url.searchParams.set("workspace", pageKeys[next]);
+      if (key) url.searchParams.set("analysis",key);
+    }
+    if(url.href!==window.location.href) window.history[replace?"replaceState":"pushState"]({}, "", url);
+    setMenu(false); setError(""); setTarget({page:next,id:key});
+  },[]);
+  useEffect(()=>{
+    const back = ()=>{setMenu(false);setTarget(targetFromUrl());};
+    const resize = ()=>{setMobile(window.innerWidth<=850); if(window.innerWidth>850) setMenu(false);};
+    window.addEventListener("popstate",back);
+    window.addEventListener("resize",resize);
+    return ()=>{window.removeEventListener("popstate",back);window.removeEventListener("resize",resize);};
+  },[]);
+  useEffect(()=>{
+    let current=true;
+    setEntryError("");
+    (async()=>{
+      const onboarding=await getOnboarding();
+      if(!current) return;
+      if(onboarding.complete){
+        const data=await loadResearchWorkspace();
+        if(!current) return;
+        setWorkspace(data);
+      }
+      setEntry(onboarding);
+    })().catch(reason=>{if(current)setEntryError(reason.message);});
+    return ()=>{current=false;};
+  },[account.userId,attempt]);
+  async function finishOnboarding(result) {
+    setWorkspace(await loadResearchWorkspace());
+    setEntry(result);
+    navigate("Overview", null, true);
+  }
+  function mergeSession(session) {
+    setWorkspace(current=>({...current,sessions:[session,...current.sessions.filter(s=>s.session_id!==session.session_id)]}));
+  }
+  const refreshReports = useCallback(async()=>{
+    try {
+      const reports=await listClassificationReports();
+      setWorkspace(data=>data?{...data,reports}:data);
+      setReportError("");
+    } catch (reason) {
+      setReportError(reason.message);
+    }
+  },[]);
+  const multimodalJobs = useMultimodalJobs(ariaSessionKey(account.token), workspace?.sessions, refreshReports,
+    page==="Multimodal analysis" ? id : null);
+  useEffect(()=>{
+    if(page!=="Analysis History" || !workspace) return;
+    refreshReports();
+  },[page,!!workspace,refreshReports]);
+  const historyHasPendingMail = workspace?.reports.some(report => ["pending", "sending"].includes(report.email_status));
+  useEffect(() => {
+    if (page !== "Analysis History" || !historyHasPendingMail) return;
+    const timer = window.setInterval(() => refreshReports(), 3500);
+    return () => window.clearInterval(timer);
+  }, [page, historyHasPendingMail, refreshReports]);
+  useEffect(()=>{
+    if(page!=="Analysis progress" || !id || !workspace) return;
+    let current=true;
+    let timer;
+    setJob(null);setPollError("");
+    async function poll() {
+      try{
+        const state=await getAnalysisJob(id);
+        if(!current) return;
+        setJob(state);setPollError("");
+        if(state.kind==="multimodal") {
+        multimodalJobs.watch(state);
+        navigate("Multimodal analysis",state.session_id,true);
+        return;
+      }
+      if(state.status==="completed" && state.report_id) {
+          navigate("Analysis",state.report_id,true);
+          refreshReports();
+          if(state.session_id) getAssessmentSession(state.session_id).then(mergeSession).catch(()=>{});
+          return;
+        }
+        if(state.status==="failed") return;
+      }catch(reason){if(!current)return;setPollError(reason.message);}
+      timer=setTimeout(poll,1800);
+    }
+    poll();return ()=>{current=false;clearTimeout(timer);};
+  },[page,id,!!workspace,navigate,refreshReports]);
+  useEffect(()=>{
+    if(!menu) return;
+    const esc=event=>{if(event.key==="Escape")setMenu(false);};
+    window.addEventListener("keydown",esc);
+    return ()=>window.removeEventListener("keydown",esc);
+  },[menu]);
+
+
+  async function perform(action) {
+    if (pending.current) return;
+    pending.current=true;setBusy(true);setError("");
+    try{await action();}catch(reason){setError(reason.message);}
+    finally{pending.current=false;setBusy(false);}
+  }
+  async function createAnalysis(type, cognitiveAcknowledged=false) {
+    const session = await createWorkspaceAnalysis(type,cognitiveAcknowledged);
+    mergeSession(session);
+    return session;
+  }
+  function start(type) {
+    if (type==="cognitive") {navigate("Cognitive assessment");return;}
+    return perform(async()=>{
+      const session = await createAnalysis(type);
+      navigate(type==="multimodal" ? "Multimodal analysis" : "Consent", session.session_id);
+    });
+  }
+  function resume(session) {
+    navigate(session.consent_status==="acknowledged" ? "Tasks" : "Consent",session.session_id);
+  }
+  function saveConsent(consent) {
+    return perform(async()=>{
+      const result = await recordConsent(id,consent);
+      const session = await getAssessmentSession(id);
+      mergeSession(session);
+      if(result.continue_allowed) navigate(session.analysis_type==="cognitive" ? "Tasks" : "Multimodal analysis",id,true);
+    });
+  }
+  async function refreshSession(sessionId) {
+    if(sessionId) try{mergeSession(await getAssessmentSession(sessionId));}catch(reason){setError(reason.message);}
+  }
+  useEffect(() => {
+    if (page==="Consent" && active?.analysis_type==="multimodal") navigate("Multimodal analysis",id,true);
+  },[active?.analysis_type,page,id,navigate]);
+  const workspaceReady = Boolean(workspace && entry?.complete);
+  useEffect(()=>{
+    if (!workspaceReady) return;
+    window.scrollTo(0, 0);
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const motion = contentArea.current?.animate?.(
+      [{opacity:.75,transform:"translateY(3px)"},{opacity:1,transform:"translateY(0)"}],
+      {duration:170,easing:"ease-out"},
+    );
+    return ()=>motion?.cancel();
+  },[page,id,workspaceReady]);
+
+  if(entryError) return <main className="session-checking"><p role="alert">Could not open your workspace. {entryError}</p><button className="primary-button" onClick={()=>setAttempt(n=>n+1)}>Retry</button><button className="text-button" onClick={onSignOut}>Sign out</button></main>;
+  if(!entry) return <WorkspaceLoading/>;
+  if(!entry.complete) return <WorkspaceSetup accountId={account.userId} onComplete={finishOnboarding} onSignOut={onSignOut}/>;
+  const openReport=reportId=>navigate("Analysis",reportId);
+  const openCognitive=analysisId=>navigate("Tasks",analysisId);
+  const cognitiveSessions=cognitiveHistory(workspace.sessions,workspace.reports);
+  const missing=<div className="ad-work-entry"><h2>Analysis unavailable</h2><p>Open an analysis from your workspace.</p><StartButton onClick={()=>navigate("Overview")}>Back to Overview</StartButton></div>;
+  function chooseWorkspacePage(next) {
+    if (next!=="Multimodal analysis") {navigate(next);return;}
+    if (page===next && id) return;
+    const resumable = workspace.sessions.filter(session => session.analysis_type==="multimodal" &&
+      (session.analysis_job?.kind==="multimodal" || !["cancelled","completed"].includes(session.status) &&
+      (!session.assets.length || session.consent?.consent_version==="attendx-multimodal-permission-v1")))
+      .sort((left,right)=>right.updated_at-left.updated_at);
+    navigate(next,resumable[0]?.session_id || null);
+  }
+  const isTaskPage=["Tasks","Multimodal tasks"].includes(page);
+  const focusMode=(isTaskPage || page==="Cognitive assessment") && taskActive;
+  const hasConsent=active?.consent_status==="acknowledged";
+  const canRunLinkedTask=active?.analysis_type==="multimodal" &&
+    active.consent?.consent_version==="attendx-multimodal-permission-v1" &&
+    ["eeg","mri"].every(modality=>active.assets.some(asset=>asset.modality===modality &&
+      asset.upload_status==="uploaded" && asset.validation_status==="passed"));
+  const pages={
+    "Account settings":<AccountSettings user={user} onUpdated={setEntry} onDeleted={onSignOut} onClose={()=>navigate("Overview")}/>,
+    Overview:<Overview name={user.name} sessions={workspace.sessions} reports={workspace.reports} start={start} busy={busy} onHistory={()=>navigate("Analysis History")} openReport={openReport} openCognitive={openCognitive}/>,
+    "Multimodal analysis":<Multimodal key={id || "new"} id={id} job={multimodalJobs.jobs[id]} jobError={multimodalJobs.errors[id]}
+      onCreate={()=>createAnalysis("multimodal")} onActivate={sessionId=>navigate("Multimodal analysis",sessionId,true)}
+      onSessionChanged={refreshSession} onTasks={sessionId=>navigate("Multimodal tasks",sessionId)}
+      onHistory={()=>navigate("Analysis History")} onStartNew={()=>start("multimodal")} onJob={multimodalJobs.watch}/>,
+    "Cognitive assessment":<AttenDxFocus onCreate={()=>createAnalysis("cognitive",true)}
+      onActivityChange={setTaskActive} onSaved={refreshSession}
+      onResumeLinked={sessionId=>navigate("Multimodal tasks",sessionId)}/>,
+    Consent:!active || active.analysis_type==="multimodal" ? missing : active.consent_status!=="pending" ? <section className="ad-work-entry"><h2>{hasConsent?"Consent recorded":"Participation declined"}</h2>
+      <StartButton onClick={()=>hasConsent?resume(active):navigate("Overview")}>{hasConsent?"Continue":"Back to Overview"}</StartButton></section>
+      : <div className="ad-consent-entry"><p className="ad-work-kicker">{id}</p><ConsentForm key={id} analysisType={active.analysis_type} onAccept={saveConsent} onDecline={saveConsent} onCancel={()=>navigate("Overview")} busy={busy}/></div>,
+    "Research Brief":<EvidenceBrief embedded onBack={()=>navigate("Overview")}/>,
+    "Help & guidance":<Help/>,
+    "Analysis History":<Reports reports={workspace.reports} cognitiveSessions={cognitiveSessions} onOpenCognitive={openCognitive} onOpenReport={openReport}/>,
+    Analysis:<Analysis key={id} reportId={id} onOpenSession={()=>navigate("Overview")} onBack={()=>navigate("Analysis History")}/>,
+    "Analysis progress":<div className="flow-dashboard"><section className="flow-panel flow-process"><Layers size={30}/><h2>{job?.status==="failed"?"Report needs attention":"Preparing your report"}</h2><p role="status">{pollError || job?.error || "You can close this page. Your report will appear in Analysis History when it is ready."}</p><button className="secondary-button" onClick={()=>navigate("Overview")}>Return to Overview</button></section></div>
+  };
+  const navPage=page==="Multimodal tasks" || (page==="Consent" && active?.analysis_type==="multimodal")
+    ? "Multimodal analysis" : page==="Tasks" || (page==="Consent" && active?.analysis_type==="cognitive") ? "Cognitive assessment" : page;
+  const toggleMenu=()=>{
+    if(mobile){setMenu(!menu);return;}
+    setCollapsed(!collapsed);localStorage.setItem("attendx-sidebar-collapsed",String(!collapsed));
+  };
+  const notice = !focusMode && multimodalJobs.notices.find(job => page!=="Multimodal analysis" || id!==job.session_id);
+  return <div className={`attendx-workspace ${focusMode?"ad-focus-mode":""} ${collapsed?"ad-side-collapsed":""}`}>
+    {!focusMode && <WorkspaceSidebar page={navPage} go={chooseWorkspacePage} open={menu} collapsed={collapsed}/>}
+    {!focusMode && menu && <button className="ad-drawer-backdrop" aria-label="Close main menu" onClick={()=>setMenu(false)}/>}
+    <main className="ad-work-main" data-workspace-tour={page==="Overview" && entry.tour_requested ? "requested" : undefined}>
+      {!focusMode && <WorkspaceTopbar page={isTaskPage ? "Cognitive assessment" : page} name={user.name} toggle={toggleMenu} expanded={mobile?menu:!collapsed}
+        onSettings={()=>navigate("Account settings")} onSignOut={onSignOut}/>}
+      <div className="ad-work-content" ref={contentArea}>
+      {reportError && ["Overview","Analysis History"].includes(page) && <div className="workspace-error" role="alert">
+        Could not refresh recent reports. {reportError}<button type="button" className="text-button" onClick={refreshReports}>Retry</button>
+      </div>}
+      {error && <div role="alert" className="workspace-error">{error}<button className="text-button" onClick={()=>setError("")}>Dismiss</button></div>}
+      {busy && !focusMode && <p className="ad-work-status" role="status">Working…</p>}
+      {isTaskPage ? (hasConsent && (page==="Multimodal tasks" ? canRunLinkedTask : active.analysis_type!=="multimodal")
+        ? <AttenDxFocus key={id} parent={active} linked={page==="Multimodal tasks"}
+            onCreate={()=>createAnalysis("cognitive",true)} onActivityChange={setTaskActive} onSaved={refreshSession}
+            onDone={()=>navigate(page==="Multimodal tasks"?"Multimodal analysis":"Cognitive assessment",page==="Multimodal tasks"?id:null)}/>
+        : missing) : pages[page] || pages.Overview}
+      </div>
+    </main>
+    {notice && <aside className="amfn-notification" role="status">
+      <div><strong>Your report is ready.</strong><p>Your multimodal analysis is complete.</p>
+        <a className="amfn-link" href={reportHref(notice.report_id)} target="_blank" rel="noopener"
+          onClick={()=>multimodalJobs.dismiss(notice.job_id)}>View report <ArrowUpRight size={14} aria-hidden="true"/></a></div>
+      <button type="button" aria-label="Dismiss report notification" onClick={()=>multimodalJobs.dismiss(notice.job_id)}><X size={16} aria-hidden="true"/></button>
+    </aside>}
+    <WorkspaceAria hidden={focusMode} route={page} analysisId={id} token={account.token} sessionKey={ariaSessionKey(account.token)}/>
+  </div>;
+}
+
+export default function App() {
+  const [brief, setBrief] = useState(() => new URLSearchParams(window.location.search).has("research-brief"));
+  function openBrief(show) {
+    const url = new URL(window.location.href);
+    if (show) url.searchParams.set("research-brief", "");
+    else {
+      url.searchParams.delete("research-brief");
+      url.hash = "";
+    }
+    window.history.pushState({}, "", url);
+    setBrief(show);
+    window.scrollTo(0, 0);
+  }
+  useEffect(() => {
+    const syncBrief = () => setBrief(new URLSearchParams(window.location.search).has("research-brief"));
+    window.addEventListener("popstate", syncBrief);
+    return () => window.removeEventListener("popstate", syncBrief);
+  }, []);
+  const [user,setUser]=useState(null);
+  const [authLoading,setAuthLoading]=useState(true);
+  const [authError,setAuthError]=useState("");
+  const [attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    let active=true;
+    async function restore(){
+      setAuthError("");setAuthLoading(true);
+      try{
+        const token=localStorage.getItem("attendx-auth-token");
+        if(!token){clearAriaWindow();return;}
+        const response=await fetch("/api/auth/session",{headers:{Authorization:`Bearer ${token}`}});
+        if(!active)return;
+        if(response.status===401){localStorage.removeItem("attendx-auth-token");clearAriaWindow();return;}
+        if(!response.ok)throw Error();
+        const account=await response.json();
+        if(active){clearSignupDraft();localStorage.setItem("attendx-auth-token",account.token);setUser(account);}
+      }catch{if(active)setAuthError("Couldn’t reconnect to your account.");}
+      finally{if(active)setAuthLoading(false);}
+    }
+    restore();return ()=>{active=false;};
+  },[attempt]);
+  function clearSession(){
+    clearSignupDraft();
+    clearAriaWindow();
+    localStorage.removeItem("attendx-auth-token");setAuthError("");setUser(null);setBrief(false);
+    window.history.replaceState({},"",window.location.pathname);
+  }
+  useEffect(() => {
+    if (!user?.token) return;
+    const token = user.token;
+    async function checkSession() {
+      try {
+        const response = await fetch("/api/auth/session", {headers:{Authorization:`Bearer ${token}`}});
+        if (response.status === 401 && localStorage.getItem("attendx-auth-token") === token) clearSession();
+      } catch { /* Protected APIs still enforce access when the server reconnects. */ }
+    }
+    function syncSession(event) {
+      if (event.key !== "attendx-auth-token") return;
+      if (!event.newValue) clearSession();
+      else if (ariaSessionKey(event.newValue) !== ariaSessionKey(token)) {
+        clearAriaWindow();
+        setUser(null);
+        setAuthLoading(true);
+        setAttempt(current => current + 1);
+      } else if (event.newValue !== token) {
+        setUser(current => current ? { ...current, token: event.newValue } : current);
+      }
+    }
+    const timer = window.setInterval(checkSession, 60000);
+    window.addEventListener("focus", checkSession);
+    window.addEventListener("storage", syncSession);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", checkSession);
+      window.removeEventListener("storage", syncSession);
+    };
+  }, [user?.token]);
+  function signOut(){
+    const token = localStorage.getItem("attendx-auth-token");
+    clearSession();
+    if (token) fetch("/api/auth/signout", {method:"POST", headers:{Authorization:`Bearer ${token}`}, keepalive:true}).catch(() => {});
+  }
+  if(brief && !user) return <EvidenceBrief onBack={()=>openBrief(false)}/>;
+  if(authLoading)return <main className="session-checking" role="status">Restoring your account…</main>;
+  if(authError)return <main className="session-checking"><p role="alert">{authError}</p><button className="primary-button" onClick={()=>setAttempt(n=>n+1)}>Retry</button><button className="text-button" onClick={signOut}>Sign in instead</button></main>;
+  if(user)return <SignedIn key={ariaSessionKey(user.token) || user.userId} account={user} onSignOut={signOut}/>;
+  return <Login onResearch={()=>openBrief(true)} onLogin={account=>{clearAriaWindow();localStorage.setItem("attendx-auth-token",account.token);setUser(account);}}/>;
+}

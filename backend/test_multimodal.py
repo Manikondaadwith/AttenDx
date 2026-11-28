@@ -1,0 +1,340 @@
+from contextlib import closing, ExitStack
+from pathlib import Path
+import json
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+import auth
+import main
+import report_jobs
+from register_model3_behavior import register
+from test_file_validation import make_edf, make_nifti
+
+
+class MultimodalTests(unittest.TestCase):
+    def setUp(self):
+        resources = ExitStack()
+        self.addCleanup(resources.close)
+        directory = Path(resources.enter_context(tempfile.TemporaryDirectory()))
+        resources.enter_context(patch.object(auth, "DB_PATH", directory / "test.sqlite"))
+        resources.enter_context(patch.object(main, "UPLOAD_DIR", directory / "uploads"))
+        resources.enter_context(patch.dict("os.environ", {"AUTH_TOKEN_SECRET": "fixture-only-signing-secret",
+                                                          "ATTENDX_PUBLIC_APP_URL": "https://attendx.example.invalid"}))
+        with closing(auth.db()) as db, db:
+            for owner in ("owner", "other"):
+                db.execute("INSERT INTO users(email,name,participant_id,password_hash,created_at,user_id) VALUES (?,?,?,?,?,?)",
+                           (f"{owner}@example.invalid", owner, f"PT-{owner}", "", 1, owner))
+        self.client = resources.enter_context(closing(TestClient(main.app)))
+        self.owner = self.headers("owner")
+        self.other = self.headers("other")
+        self.session_id = self.client.post("/api/workspace-analyses", headers=self.owner,
+                                          json={"analysis_type":"multimodal"}).json()["session_id"]
+        self.path = f"/api/multimodal/{self.session_id}"
+
+    @staticmethod
+    def headers(owner):
+        return {"Authorization": "Bearer " + auth.token_for(f"{owner}@example.invalid", owner, f"PT-{owner}")}
+
+    def save_details(self, **changes):
+        body = {"subject":"self", "age":21.5, "sex_male":0, "use":"new", "adult_permission":True}
+        return self.client.put(self.path+"/details", headers=self.owner, json=body | changes)
+
+    def upload(self, modality, filename, contents):
+        return self.client.post(f"/api/uploads/{modality}", headers=self.owner, params={"session_id":self.session_id},
+                                files={"file":(filename,contents)})
+
+    def fixture_recordings(self):
+        # Structural file headers and mocked scientific file inspection only.
+        embedded_set = b"MATLAB 5.0 MAT-file" + b" " * 130
+        with patch.object(main, "inspect_bundle", return_value={"sidecar_sha256": {"fixture.sidecar": "simulated"}}):
+            eeg = self.upload("eeg", "fixture.set", embedded_set)
+            self.assertEqual(eeg.status_code, 200, eeg.text)
+            mri = self.upload("mri", "fixture.nii", make_nifti())
+            self.assertEqual(mri.status_code, 200, mri.text)
+        return eeg.json(), mri.json()
+
+    def test_verified_history_pdf_and_durable_job(self):
+        self.assertEqual(self.save_details().status_code, 200)
+        eeg, mri = self.fixture_recordings()
+        pdf = b"%PDF-1.4\nVerified source test bytes\n%%EOF"
+        trials = [{"outcome": "hit", "rt": 0.5}] * 12 + [{"outcome": "correct rejection", "rt": None}] * 28
+        manifest = {
+            "eeg_asset_id": eeg["asset_id"], "mri_asset_id": mri["asset_id"],
+            "mri_site_acquisition": "HBNsiteRU|HCP", "operator_reference": "unit-test",
+            "association_reference": "unit-test", "acquisition_reference": "unit-test",
+            "same_participant_confirmed": True, "same_visit_confirmed": True, "authorized_use_confirmed": True,
+            "assessment_date": "2025-01-01", "saat_reference": "unit-test", "nih_reference": "unit-test",
+            "behavior": {"age": 21.5, "NIH7_Flanker": 100, "NIH7_Card": 100,
+                         "protocol": "HBN_ACE_SAAT", "rt_representation": "original_HBN_source",
+                         "sustained": trials, "impulsive": trials},
+        }
+        with closing(auth.db()) as conn, conn:
+            source = register(conn, self.session_id, manifest, pdf)
+        self.assertFalse(self.client.get(self.path, headers=self.owner).json()["can_begin"])
+        route = self.path + "/cognitive-report"
+        self.assertEqual(self.client.post(route, headers=self.owner, files={"file":("a.pdf", pdf.replace(b"test", b"tampered"))}).status_code, 422)
+        unauthorized = self.client.post(self.path+"/cognitive-history/"+source, headers=self.other)
+        self.assertEqual(unauthorized.status_code, 404)
+        with patch("model3_intake.runtime_blocker", return_value=None):
+            imported = self.client.post(route, headers=self.owner, files={"file":("a.pdf", pdf)})
+            self.assertTrue(imported.json()["collection"]["can_begin"], imported.text)
+            self.assertTrue(self.client.post(self.path+"/cognitive-history/"+source, headers=self.owner).json()["can_begin"])
+            begin = f"/api/analysis-sessions/{self.session_id}"
+            job = self.client.post(begin, headers=self.owner).json()
+            self.assertEqual(self.client.post(begin, headers=self.owner).json()["job_id"], job["job_id"])
+
+        def fail(snapshot, heartbeat, stopped):
+            from scientific_worker import ScientificFailure
+            self.assertEqual(snapshot["behavior"], {"schema_version":1, **manifest["behavior"]})
+            self.assertTrue(heartbeat("preprocessing_mri"))
+            raise ScientificFailure("MRI test failure.")
+
+        with closing(auth.db()) as conn, patch("scientific_worker.run_scientific", side_effect=fail):
+            self.assertTrue(report_jobs.run_next(conn))
+        job_url = "/api/analysis-jobs/" + job["job_id"]
+        failure = self.client.get(job_url, headers=self.owner).json()
+        self.assertEqual((failure["status"], failure["error"]), ("failed", "MRI test failure."))
+        self.assertEqual(len(self.client.get(self.path, headers=self.owner).json()["assets"]), 2)
+        with patch("model3_intake.runtime_blocker", return_value=None):
+            self.assertEqual(self.client.post(begin, headers=self.owner).json()["job_id"], job["job_id"])
+
+        def resume(snapshot, heartbeat, stopped):
+            self.assertTrue(heartbeat("fusion"))
+            return {"report_type": "amfn_model3", "inference_status": "completed", "score": 0.7,
+                    "session_id": snapshot["session_id"], "model_version": "AMFN-Model-3",
+                    "threshold": 0.8233600276082677, "decision": "NoDX"}
+
+        with closing(auth.db()) as conn, patch("scientific_worker.run_scientific", side_effect=resume):
+            self.assertTrue(report_jobs.run_next(conn))
+            self.assertFalse(report_jobs.run_next(conn))
+        completed = self.client.get(job_url, headers=self.owner).json()
+        self.assertEqual(completed["status"], "completed")
+        report_url = "/api/reports/" + completed["report_id"]
+        self.assertEqual(self.client.get(report_url, headers=self.other).status_code, 404)
+        self.assertEqual(self.client.get(report_url, headers=self.owner).json()["report"]["score"], 0.7)
+        self.assertEqual(self.client.get(report_url+"/pdf", headers=self.other).status_code,404)
+        self.assertTrue(self.client.get(report_url+"/pdf", headers=self.owner).content.startswith(b"%PDF-"))
+
+    def test_issuer_signed_original_report_is_selected_automatically(self):
+        import os
+        import time
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from compatible_pdf import bundle_binding, encode, sign_pdf
+        from model3_intake import recording_assets
+        from report_pdf import render_pdf
+
+        self.assertEqual(self.save_details().status_code, 200)
+        self.fixture_recordings()
+        with closing(auth.db()) as conn:
+            session = conn.execute("SELECT * FROM assessment_sessions WHERE session_id=?", (self.session_id,)).fetchone()
+            assets = recording_assets(conn, session)
+        key = Ed25519PrivateKey.generate()
+        public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        trials = [{"outcome": "hit", "rt": 510}] * 12 + [{"outcome": "correct rejection", "rt": None}] * 28
+        claims = {"issuer": "fixture", "audience": "fixture-audience", "owner_user_id": "owner",
+                  "sex_male": 0, "recordings": bundle_binding(assets), "visit_verified": True,
+                  "nih_score_kind": "hbn_release_nih7_age_adjusted",
+                  "research_use_authorized": True, "assessment_date": "2025-01-01",
+                  "expires_at": int(time.time())+600, "mri_site_acquisition": "HBNsiteRU|HCP",
+                  "saat_reference": "fixture-SAAT", "nih_reference": "fixture-NIH", "association_reference": "fixture visit",
+                  "behavior": {"protocol": "HBN_ACE_SAAT", "rt_representation": "original_HBN_source", "age":21.5,
+                               "NIH7_Card": 102, "NIH7_Flanker": 110, "impulsive": trials, "sustained": trials}}
+        raw_pdf = render_pdf({"report_type": "verified_behavior_source", "session_id": self.session_id,
+                              "NIH7_Card": 102, "NIH7_Flanker": 110}, "2025-01-01", "fixture")
+        pdf = sign_pdf(raw_pdf, claims, key)
+        route = self.path + "/cognitive-report"
+        with patch.dict(os.environ, {"ATTENDX_MODEL3_AUDIENCE": "fixture-audience",
+                                    "ATTENDX_MODEL3_ISSUER_KEYS": json.dumps({"fixture": encode(public).decode()})}):
+            for bad in (sign_pdf(raw_pdf, dict(claims, owner_user_id="other"), key),
+                        sign_pdf(raw_pdf, dict(claims, recordings={}), key),
+                        sign_pdf(raw_pdf, dict(claims, nih_score_kind="browser_flanker_accuracy"), key),
+                        pdf.replace(b"%PDF-1.4", b"%PDF-1.5", 1)):
+                self.assertEqual(self.client.post(route, headers=self.owner, files={"file":("report.pdf",bad)}).status_code,422)
+            actual = self.client.post(route, headers=self.owner, files={"file":("report.pdf",pdf)})
+            self.assertEqual(actual.status_code,200,actual.text)
+            entry = actual.json()["collection"]["history"][0]
+            export = self.path+"/cognitive-history/"+entry["source_id"]+"/pdf"
+            self.assertEqual(self.client.get(export, headers=self.owner).content,pdf)
+            self.assertEqual(self.client.get(export, headers=self.other).status_code,404)
+            self.assertEqual(self.client.post(self.path+"/cognitive-history/"+entry["source_id"],headers=self.owner).status_code,200)
+        self.assertFalse(self.client.get(self.path,headers=self.owner).json()["cognition_compatible"])
+
+    def test_visual_artifacts_are_account_scoped(self):
+        import os
+        self.assertEqual(self.save_details().status_code,200)
+        _, mri = self.fixture_recordings()
+        folder="report-"+"a"*32
+        root=main.UPLOAD_DIR
+        with closing(auth.db()) as conn, conn:
+            source=conn.execute("SELECT * FROM uploaded_assets WHERE asset_id=?",(mri["asset_id"],)).fetchone()
+            path=(root/source["storage_path"]).parent/folder
+            path.mkdir()
+            (path/"original.bin").write_bytes(bytes(range(64)))
+            (path/"gray.bin").write_bytes(bytes(range(64)))
+            (path/"tissue.bin").write_bytes(bytes([1, 2, 3, 0] * 16))
+            (path/"influence.json").write_text(json.dumps([[0, 1, 2, .02], [3, 2, 1, -.03]]))
+            eeg = {"bands":{"delta":[1,4],"theta":[4,8]}, "frequencies":[1,2,3,4],
+                   "sensors":[{"id":"E1","status":"accepted","x":.5,"y":.4},
+                              {"id":"E2","status":"accepted","x":.6,"y":.4},
+                              {"id":"E3","status":"excluded","x":.7,"y":.4}],
+                   "conditions":{
+                       "EC":{"E1":{"relative":{"delta":.22,"theta":.12},"power":{"delta":2.8},"psd":[1,2,3,4]},
+                             "E2":{"relative":{"delta":.42,"theta":None},"power":{"delta":4.1}},
+                             "E3":{"relative":{"delta":.99},"power":{"delta":40}}},
+                       "EO":{"E1":{"relative":{"delta":None},"power":{"delta":0}}}}}
+            (path/"eeg.json").write_text(json.dumps(eeg))
+            spec = {"shape":[4,4,4], "spacing":[1,1,1], "axis_codes":["R","A","S"],
+                    "affine":[[1,0,0,-2],[0,1,0,-2],[0,0,1,-2],[0,0,0,1]], "space":"MRI fixture"}
+            report={"report_type":"amfn_model3", "session_id":self.session_id, "decision":"NoDX",
+                    "score":.4,"threshold":.82,"_visuals":{"asset_id":mri["asset_id"],"folder":folder},
+                    "visualizations":{"mri":{"original":spec, "gray":dict(spec, influence=True), "tissue":spec}}}
+            conn.execute("""INSERT INTO analysis_runs
+                (run_id,owner_user_id,participant_id,session_id,status,started_at)
+                VALUES('visual-run','owner',?,?,'completed','1')""",(source["participant_id"],self.session_id))
+            conn.execute("""INSERT INTO classification_reports
+                (report_id,run_id,owner_user_id,participant_id,session_id,model_version,created_at,report_json)
+                VALUES('visual-report','visual-run','owner',?,?,'AMFN-Model-3','1',?)""",
+                (source["participant_id"],self.session_id,json.dumps(report)))
+        with patch.dict(os.environ, {"ATTENDX_UPLOAD_DIR":str(root)}):
+            route="/api/reports/visual-report"
+            image=self.client.get(route+"/visuals?kind=mri&plane=axial&index=2",headers=self.owner)
+            self.assertTrue(image.json()["image"].startswith("iVBOR"),image.text)
+            self.assertEqual(self.client.get(route+"/visuals?kind=mri&index=99",headers=self.owner).status_code,404)
+            self.assertEqual(self.client.get(route+"/visuals?kind=mri&index=2",headers=self.other).status_code,404)
+            self.assertNotIn("_visuals",self.client.get(route,headers=self.owner).json()["report"])
+            summary_url = route + "/visuals?kind=mri-summary"
+            summary = self.client.get(summary_url, headers=self.owner).json()
+            self.assertEqual(summary["representative"], [3, 2, 1])
+            self.assertEqual(summary["features"][0], {"world":[1, 0, -1], "voxel":[3, 2, 1], "effect":-.03})
+            self.assertEqual(self.client.get(summary_url, headers=self.other).status_code, 404)
+            gray = self.client.get(route + "/visuals?kind=mri&mode=gray&plane=sagittal&index=3",
+                                   headers=self.owner).json()
+            self.assertEqual(gray["directions"], ["P", "A", "S", "I"])
+            self.assertEqual(gray["effects"], summary["features"][:1])
+            self.assertTrue(gray["overlay"].startswith("iVBOR"))
+            tissue_url = route + "/visuals?kind=mri&mode=tissue&plane=sagittal&index=1"
+            full = self.client.get(tissue_url, headers=self.owner).json()
+            single = self.client.get(tissue_url + "&tissue=2", headers=self.owner).json()
+            self.assertNotEqual(full["image"], single["image"])
+            self.assertIsNone(single["overlay"])
+            self.assertEqual(self.client.get(tissue_url, headers=self.other).status_code, 404)
+            pdf = self.client.get(route + "/pdf", headers=self.owner)
+            self.assertEqual(pdf.status_code, 200, pdf.text if pdf.status_code != 200 else "")
+            self.assertTrue(pdf.content.startswith(b"%PDF"))
+            self.assertEqual(self.client.get(route + "/pdf", headers=self.other).status_code, 404)
+            eeg_url=route+"/visuals?kind=eeg"
+            body=self.client.get(eeg_url,headers=self.owner).json()
+            self.assertEqual(body["totalPowerHz"],[1,30])
+            self.assertEqual(body["bands"]["delta"],[1,4])
+            self.assertNotIn("EO",body["conditions"])
+            self.assertAlmostEqual(body["summary"]["EC"]["delta"]["relative"],.32)
+            self.assertEqual(body["summary"]["EC"]["theta"]["electrodes"],1)
+            self.assertNotIn("E3",body["conditions"]["EC"])
+            self.assertEqual(body["conditions"]["EC"]["E1"]["absolute"]["delta"],2.8)
+            self.assertNotIn("psd",body["conditions"]["EC"]["E1"])
+            self.assertNotIn("frequencies",body)
+            self.assertEqual(self.client.get(eeg_url,headers=self.other).status_code,404)
+            spectrum=self.client.get(route+"/visuals?kind=spectrum&condition=EC&electrode=E1",headers=self.owner).json()
+            self.assertEqual(spectrum["psd"],[1,2,3,4])
+
+    def test_descriptive_pdf_round_trip_does_not_enable_model(self):
+        self.assertEqual(self.save_details().status_code, 200)
+        self.fixture_recordings()
+        events = [{"task_name": task, "trial_index": index, "is_scored": True}
+                  for task, count in (("flanker",20),("card_sort",16)) for index in range(1,count+1)]
+        with closing(auth.db()) as conn, conn:
+            participant = conn.execute("SELECT participant_id FROM assessment_sessions WHERE session_id=?", (self.session_id,)).fetchone()[0]
+            conn.execute("""INSERT INTO behavioral_sessions(session_id,participant_id,task_version,status,started_at,
+                completed_at,payload_json,created_at,updated_at,owner_user_id,assessment_session_id)
+                VALUES('pdf-test',?,?,'completed','2025-01-01','2025-01-01',?,0,0,'owner',?)""",
+                (participant,report_jobs.TASK_VERSION,json.dumps({"events":events}),self.session_id))
+        download = self.client.get(f"/api/assessment-sessions/{self.session_id}/cognitive-pdf", headers=self.owner)
+        self.assertEqual(download.status_code,200)
+        actual = self.client.post(self.path+"/cognitive-report",headers=self.owner,files={"file":("test.pdf",download.content)})
+        self.assertEqual(actual.status_code,200,actual.text)
+        self.assertFalse(actual.json()["compatible"])
+        self.assertEqual(self.client.post(self.path+"/cognitive-report",headers=self.other,files={"file":("test.pdf",download.content)}).status_code,404)
+        self.assertFalse(self.client.get(self.path,headers=self.owner).json()["cognition_compatible"])
+
+    def test_unspecified_provenance_preserves_permission_requirements(self):
+        self.assertEqual(self.save_details(use="unspecified", adult_permission=False).status_code, 422)
+        self.assertEqual(self.save_details(use="unspecified", subject="other").status_code, 422)
+        response = self.save_details(use="unspecified")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["details"]["use"], "unspecified")
+        self.assertEqual(self.save_details(use="existing").status_code, 422)
+        self.assertEqual(self.save_details(use="existing", authorized_use=True).status_code, 200)
+        saved = self.client.get(self.path, headers=self.owner)
+        self.assertEqual(saved.json()["details"]["use"], "existing")
+
+    def test_permission_and_structural_sequence_are_server_enforced(self):
+        self.assertEqual(self.upload("eeg","fixture.edf",make_edf()).status_code,409)
+        self.assertEqual(self.client.get(self.path,headers=self.other).status_code,404)
+        self.assertEqual(self.client.post(f"/api/analysis-sessions/{self.session_id}",headers=self.other).status_code,404)
+        self.assertEqual(self.save_details(subject="other").status_code,422)
+        self.assertEqual(self.save_details(age=15,guardian_permission=True,authorized_use=True).status_code,422)
+        self.assertEqual(self.save_details(age=15,guardian_permission=True,assent=True,authorized_use=True).status_code,200)
+        self.assertEqual(self.upload("mri","fixture.nii",make_nifti()).status_code,409)
+        self.assertEqual(self.upload("eeg","bad.edf",b"invalid").status_code,422)
+        self.assertEqual(self.upload("eeg","first.edf",make_edf()).status_code,422)
+        self.assertEqual(self.upload("eeg","first.set",b"MATLAB 5.0 MAT-file"+b" "*130).status_code,422)
+        first, MRI = self.fixture_recordings()
+        self.assertEqual(first["validation_status"],"passed")
+        self.assertEqual(self.upload("mri","bad.nii",b"invalid").status_code,422)
+        saved = self.client.get(self.path,headers=self.owner).json()
+        self.assertEqual({asset["asset_id"] for asset in saved["assets"]},{first["asset_id"], MRI["asset_id"]})
+        self.assertFalse(saved["can_begin"])
+        self.assertEqual(self.save_details(age=19).status_code,409)
+        with patch.object(main, "inspect_bundle", return_value={"sidecar_sha256":{"fixture.sidecar":"simulated"}}):
+            replaced = self.upload("eeg","replacement.set",b"MATLAB 5.0 MAT-file"+b"e"*130)
+        self.assertEqual(replaced.status_code,200,replaced.text)
+        new = replaced.json()
+        saved = self.client.get(self.path,headers=self.owner).json()
+        self.assertEqual(next(asset for asset in saved["assets"] if asset["modality"]=="eeg")["asset_id"],new["asset_id"])
+        self.assertFalse(saved["cognition_compatible"])
+        self.assertEqual(saved["history"], [])
+        self.assertEqual(self.client.post(f"/api/preview-sessions/{self.session_id}",headers=self.owner).status_code,409)
+        self.assertEqual(self.client.post(f"/api/analysis-sessions/{self.session_id}",headers=self.owner).status_code,409)
+        with closing(auth.db()) as db:
+            old = db.execute("SELECT upload_status,processing_status FROM uploaded_assets WHERE asset_id=?",
+                             (first["asset_id"],)).fetchone()
+            self.assertEqual(tuple(old),("superseded","invalidated"))
+        self.assertEqual(self.client.post(self.path+"/abandon",headers=self.other).status_code,404)
+        self.assertEqual(self.client.post(self.path+"/abandon",headers=self.owner).status_code,204)
+        self.assertEqual(self.upload("eeg","late.edf",make_edf()).status_code,409)
+        stopped = self.client.get(self.path,headers=self.owner).json()
+        self.assertEqual(stopped["status"],"cancelled")
+        self.assertEqual(len(stopped["assets"]),2)
+
+    def test_secure_email_requires_owner_opt_in_and_a_saved_model_report(self):
+        self.assertEqual(self.save_details().status_code,200)
+        preference = self.client.put(self.path+"/delivery",headers=self.owner,json={"mode":"secure_link"})
+        self.assertEqual(preference.json()["email_delivery"],"secure_link")
+        report_id = "synthetic-model-report"
+        with closing(auth.db()) as db, db:
+            participant_id = db.execute("SELECT participant_id FROM assessment_sessions WHERE session_id=?",
+                                        (self.session_id,)).fetchone()[0]
+            db.execute("""INSERT INTO report_jobs (job_id,session_id,owner_user_id,fingerprint,inputs_json,created_at,
+                kind,status,report_id,email_delivery) VALUES ('job',?,'owner','fixture','{}','1','multimodal','completed',?,'secure_link')""",
+                (self.session_id,report_id))
+            db.commit()
+            self.assertFalse(report_jobs.deliver_next(db))
+            db.execute("INSERT INTO analysis_runs(run_id,owner_user_id,participant_id,session_id,status,started_at) VALUES('run','owner',?,?,'completed','1')",
+                       (participant_id,self.session_id))
+            db.execute("""INSERT INTO classification_reports(report_id,run_id,owner_user_id,participant_id,session_id,model_version,created_at,report_json)
+                       VALUES (?,'run','owner',?,?,'frozen-fixture','1','{}')""",(report_id,participant_id,self.session_id))
+        with closing(auth.db()) as db, patch.object(report_jobs,"send_email") as send:
+            self.assertTrue(report_jobs.deliver_next(db))
+            self.assertFalse(report_jobs.deliver_next(db))
+        message = send.call_args.args[0]
+        self.assertEqual(message["To"], "owner@example.invalid")
+        self.assertEqual(message["Subject"], "Your AttenDx report is ready")
+        self.assertIn("/?analysis-report=synthetic-model-report",message.get_body(("plain",)).get_content())
+        self.assertFalse(any(part.get_content_type()=="application/pdf" for part in message.walk()))
+        for endpoint in (f"/api/reports/{report_id}",f"/api/reports/{report_id}/pdf","/api/analysis-jobs/job"):
+            self.assertEqual(self.client.get(endpoint,headers=self.other).status_code,404)
+        self.assertEqual(self.client.get("/api/analysis-jobs/job",headers=self.owner).json()["email_status"],"sent")

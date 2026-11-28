@@ -1,0 +1,97 @@
+.attendx-onboarding { min-height: 100svh; }
+.ad-onboarding-main { width: min(calc(100% - 40px), 508px); margin-inline: auto; padding-block: clamp(30px, 7svh, 75px) 32px; }
+.ad-onboarding-intro { margin-bottom: 28px; }
+.ad-onboarding-kicker { text-transform: uppercase; letter-spacing: .13em; font-size: .75rem; font-weight: 750; color: var(--ad-teal); }
+.ad-onboarding-intro h1 {
+  font: 500 clamp(2rem, 6vw, 3rem)/1.15 var(--ad-editorial);
+  letter-spacing: -.032em;
+  margin-block: 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ad-onboarding-intro p:last-child { color: var(--ad-muted); line-height: 1.55; }
+.ad-onboarding-form { display: grid; gap: 21px; }
+.ad-onboarding-name { display: grid; gap: 6px; width: min(100%, 404px); }
+.ad-onboarding-name label, .ad-onboarding-tour strong { font-size: .95rem; font-weight: 750; }
+.ad-onboarding-name input {
+  width: 100%; min-height: 49px; padding: 10px 15px; border: 1px solid #929e96; border-radius: 13px;
+  transition: border-color 170ms ease;
+  background: var(--ad-surface); color: var(--ad-text); font-size: 1rem;
+}
+.ad-onboarding-name input::placeholder { color: var(--ad-muted); }
+.ad-onboarding-name input:hover:not(:disabled) { border-color: var(--ad-teal); }
+.ad-onboarding-name input[aria-invalid=true] { border-color: #9c3930; }
+.ad-onboarding-name input:disabled { opacity: .7; }
+.ad-onboarding-name p, .ad-onboarding-tour small, .ad-onboarding-aria small { color: var(--ad-muted); font-size: .86rem; line-height: 1.45; }
+.ad-onboarding-name [role=alert], .ad-onboarding-error { color: #8b3129; }
+.attendx-onboarding .ad-onboarding-name input:focus {
+  outline: 2px solid var(--ad-teal);
+  outline-offset: 0;
+  border-color: var(--ad-teal);
+}
+.ad-onboarding-tour { display: flex; align-items: center; gap: 12px; justify-self: start; cursor: pointer; }
+.ad-onboarding-tour small, .ad-onboarding-aria small { display: block; margin-top: 2px; }
+.ad-onboarding-tour input {
+  appearance: none; margin: 0; display: grid; align-items: center; width: 42px; height: 24px;
+  flex: none; padding: 2px; border: 1px solid #78837e; border-radius: 100px;
+  background: #a4ada8; cursor: pointer; transition: background-color 170ms ease, border-color 170ms ease;
+}
+.ad-onboarding-tour input::before {
+  content: ""; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--ad-surface); transition: transform 170ms ease;
+}
+.ad-onboarding-tour input:checked { background: var(--ad-teal); border-color: var(--ad-teal); }
+.ad-onboarding-tour input:checked::before { transform: translateX(18px); }
+.ad-onboarding-tour input:disabled { cursor: not-allowed; opacity: .7; }
+.ad-onboarding-enter {
+  justify-self: start; display: inline-flex; align-items: center; gap: 14px; min-height: 50px;
+  padding: 8px 12px 8px 20px; color: var(--ad-surface); background: var(--ad-primary);
+  border: 0; border-radius: 100px; font-weight: 650;
+  transition: background-color 170ms ease, transform 170ms ease;
+}
+.ad-onboarding-enter:hover:not(:disabled) { background: #884628; }
+.ad-onboarding-enter:active:not(:disabled) { transform: scale(.98); }
+.ad-onboarding-enter:disabled { background: #90644f; opacity: 1; }
+.ad-onboarding-enter-icon {
+  display: grid; place-items: center; width: 30px; height: 30px; flex: none;
+  background: rgb(255 255 255 / .16); border-radius: 50%;
+}
+.ad-onboarding-enter-icon svg { transition: transform 170ms ease; }
+.ad-onboarding-enter:hover:not(:disabled) svg { transform: translateX(3px); }
+.ad-onboarding-spinner { animation: ad-onboarding-spin 850ms linear infinite; }
+@keyframes ad-onboarding-spin { to { transform: rotate(360deg); } }
+.ad-onboarding-aria { margin-top: 29px; padding: 21px 23px; background: var(--ad-sage); border-radius: 24px; }
+.ad-onboarding-aria summary { list-style: none; display: flex; align-items: center; gap: 13px; cursor: pointer; border-radius: 5px; }
+.ad-onboarding-aria-mark { display: flex; align-items: center; justify-content: center; flex: none; width: 92px; height: 56px; }
+.ad-onboarding-aria summary::-webkit-details-marker { display: none; }
+.ad-onboarding-aria summary strong { display: block; color: var(--ad-teal); font-size: 1.03rem; }
+.ad-onboarding-discover { display: inline-flex; align-items: center; gap: 4px; margin-top: 7px; color: var(--ad-teal); font-size: .83rem; font-weight: 700; }
+.ad-onboarding-discover svg { transition: transform 170ms ease; }
+.ad-onboarding-aria[open] .ad-onboarding-discover svg { transform: rotate(180deg); }
+.ad-onboarding-aria summary:hover .ad-onboarding-discover { text-decoration: underline; text-underline-offset: 3px; }
+.ad-onboarding-aria-copy { margin: 12px 0 0 105px; line-height: 1.55; }
+.ad-onboarding-aria-copy h2 { font-size: .95rem; margin-bottom: 4px; }
+.ad-onboarding-aria-copy p { color: var(--ad-muted); font-size: .89rem; }
+.ad-onboarding-aria-copy .ad-onboarding-aria-note { margin-top: 8px; color: var(--ad-teal); font-weight: 650; }
+@supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+  .ad-onboarding-aria { interpolate-size: allow-keywords; }
+  .ad-onboarding-aria::details-content {
+    block-size: 0; opacity: 0; overflow: hidden;
+    transition: block-size 190ms ease, opacity 190ms ease, content-visibility 190ms allow-discrete;
+  }
+  .ad-onboarding-aria[open]::details-content { block-size: auto; opacity: 1; }
+}
+@media (max-width: 440px) {
+  .ad-onboarding-enter { justify-self: stretch; justify-content: center; }
+  .ad-onboarding-aria { padding-inline: 17px; }
+  .ad-onboarding-aria summary { gap: 8px; }
+  .ad-onboarding-aria-copy { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ad-onboarding-name input, .ad-onboarding-tour input, .ad-onboarding-tour input::before,
+  .ad-onboarding-enter, .ad-onboarding-enter svg, .ad-onboarding-discover svg { transition: none; }
+  .ad-onboarding-aria::details-content { transition: none; }
+  .ad-onboarding-enter:active:not(:disabled), .ad-onboarding-enter:hover:not(:disabled) svg { transform: none; }
+  .ad-onboarding-spinner { animation: none; }
+}

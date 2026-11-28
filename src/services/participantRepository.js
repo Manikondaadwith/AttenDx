@@ -1,0 +1,110 @@
+async function request(path, options = {}) {
+  const token = localStorage.getItem("attendx-auth-token");
+  const headers = new Headers(options.headers || {});
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  const response = await fetch(path, { ...options, headers });
+  const text = await response.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch {
+    throw Object.assign(new Error("The workspace service returned an invalid response."), { status: response.status });
+  }
+  if (!response.ok) {
+    const detail = typeof data.detail === "string" ? data.detail : data.detail?.message;
+    throw Object.assign(new Error(detail || "The workspace request could not be completed."), { status: response.status });
+  }
+  return data;
+}
+
+export const listParticipants = () => request("/api/participants");
+export const createParticipant = () => request("/api/participants", { method: "POST", body: "{}" });
+export const listAssessmentSessions = () => request("/api/assessment-sessions");
+export const createAssessmentSession = (participantId) => request("/api/assessment-sessions", { method: "POST", body: JSON.stringify({ participant_id: participantId }) });
+export const recordConsent = (sessionId, consent) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}/consent`, { method: "POST", body: JSON.stringify(consent) });
+export const getAssessmentSession = (sessionId) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}`);
+export const getAnalysisReadiness = (sessionId) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}/readiness`);
+export const listClassificationReports = () => request("/api/reports");
+export const requestSessionReport = (sessionId) => request(`/api/preview-sessions/${encodeURIComponent(sessionId)}`, { method: "POST" });
+export const getAnalysisJob = (jobId) => request(`/api/analysis-jobs/${encodeURIComponent(jobId)}`);
+export const getOnboarding = () => request("/api/onboarding");
+export const getAnalysisReport = (reportId) => request(`/api/reports/${encodeURIComponent(reportId)}`);
+
+export async function loadResearchWorkspace() {
+  const [sessions, reports] = await Promise.all([listAssessmentSessions(), listClassificationReports()]);
+  return { sessions, reports };
+}
+
+export function activeSessionStorageKey(userId) { return `attendx-active-assessment-session:${userId}`; }
+
+export const getRecordingPreview = (sessionId, assetId, signal) => request(
+  `/api/assessment-sessions/${encodeURIComponent(sessionId)}/recordings/${encodeURIComponent(assetId)}/preview`, { signal }
+);
+
+
+export const createWorkspaceAnalysis = (analysisType, cognitiveAcknowledged = false) => request("/api/workspace-analyses", {
+  method: "POST", body: JSON.stringify({analysis_type: analysisType, cognitive_acknowledged: cognitiveAcknowledged}),
+});
+
+export async function getCognitivePdf(id) {
+  const response = await fetch(`/api/assessment-sessions/${encodeURIComponent(id)}/cognitive-pdf`, {
+    headers: {Authorization: `Bearer ${localStorage.getItem("attendx-auth-token")}`},
+  });
+  if (!response.ok) throw new Error("Could not download the cognitive report.");
+  return response.blob();
+}
+
+export async function downloadCognitiveReport(id, pdf) {
+  const url = URL.createObjectURL(pdf || await getCognitivePdf(id));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `AttenDx-${id}-cognitive.pdf`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const multimodalPath = id => `/api/multimodal/${encodeURIComponent(id)}`;
+export function getMultimodal(id, signal) {
+  const timeout = AbortSignal.timeout(12000);
+  return request(multimodalPath(id), { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+}
+export const saveMultimodalDetails = (id, body) => request(`${multimodalPath(id)}/details`, { method: "PUT", body: JSON.stringify(body) });
+export const saveReportDelivery = (id, mode) => request(`${multimodalPath(id)}/delivery`, { method: "PUT", body: JSON.stringify({ mode }) });
+export const abandonMultimodal = id => request(`${multimodalPath(id)}/abandon`, { method: "POST" });
+export const retryMultimodalEmail = id => request(`${multimodalPath(id)}/retry-email`, { method: "POST" });
+export const beginMultimodal = id => request(`/api/analysis-sessions/${encodeURIComponent(id)}`, { method: "POST" });
+
+export const saveFocusAttempt = (record, keepalive = false) => request("/api/behavioral-sessions", {
+  method: "POST", body: JSON.stringify(record), keepalive,
+});
+
+const checkpointPath = "/api/focus-checkpoints";
+export const listFocusCheckpoints = () => request(checkpointPath);
+export const startFocusCheckpoint = (assessmentId,protocolVersion) => request(checkpointPath, {
+  method:"POST", body:JSON.stringify({assessment_id:assessmentId,protocol_version:protocolVersion}),
+});
+export const claimFocusCheckpoint = checkpoint => request(`${checkpointPath}/${checkpoint.attempt_id}/claim`, {
+  method:"POST", body:JSON.stringify({revision:checkpoint.revision}),
+});
+export const updateFocusCheckpoint = (id, body, keepalive=false) => request(`${checkpointPath}/${id}`, {
+  method:"PUT", body:JSON.stringify(body), keepalive,
+});
+export const discardFocusCheckpoint = (id, revision) => request(`${checkpointPath}/${id}?revision=${revision}`, {method:"DELETE"});
+
+export function verifyCognitivePdf(id, file) {
+  const body = new FormData();
+  body.append("file", file);
+  return request(multimodalPath(id)+"/cognitive-report", { method:"POST", body });
+}
+
+export const selectCognitiveHistory = (id, source) =>
+  request(multimodalPath(id)+"/cognitive-history/"+encodeURIComponent(source), { method:"POST" });
+
+export async function downloadVerifiedCognitivePdf(id, source) {
+  const url = multimodalPath(id)+"/cognitive-history/"+encodeURIComponent(source)+"/pdf";
+  const response = await fetch(url,{headers:{Authorization:`Bearer ${localStorage.getItem("attendx-auth-token")}`}});
+  if (!response.ok) throw new Error("The verified cognitive PDF is unavailable.");
+  return downloadCognitiveReport(id, await response.blob());
+}
+
+export const getReportVisual = (report, params, signal) =>
+  request(`/api/reports/${encodeURIComponent(report)}/visuals?${new URLSearchParams(params)}`, {signal});

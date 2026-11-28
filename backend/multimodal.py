@@ -1,0 +1,264 @@
+"""Authorized intake for the frozen AMFN workflow."""
+from contextlib import closing
+from datetime import datetime, timezone
+import hashlib
+import json
+import time
+from typing import Literal
+
+from fastapi import APIRouter, Header, HTTPException, Response, UploadFile
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from auth import db
+from participants import current_user, session_summary
+from report_jobs import complete_tasks, public_app_url
+from model3_intake import COGNITION_BLOCKER, scientific_inputs, select_source
+from compatible_pdf import attach_signed_pdf
+
+router = APIRouter(prefix="/api/multimodal", tags=["multimodal"])
+CONSENT_VERSION = "attendx-multimodal-permission-v1"
+HISTORY_BLOCKER = "No compatible cognitive reports match these recordings. Import a signed Model 3 report to add one."
+FILE_FORMATS = {"eeg": [".set"], "mri": [".nii", ".nii.gz"]}
+
+
+class Details(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    subject: Literal["self", "other"]
+    age: float = Field(ge=0, le=120, allow_inf_nan=False)
+    sex_male: Literal[0, 1]
+    use: Literal["new", "existing", "unspecified"]
+    adult_permission: bool = False
+    guardian_permission: bool = False
+    assent: bool = False
+    authorized_use: bool = False
+
+    @model_validator(mode="after")
+    def check_permission(self):
+        if self.age < 18:
+            if not (self.guardian_permission and self.assent):
+                raise ValueError("Document guardian permission and participant assent before continuing.")
+        elif not self.adult_permission:
+            raise ValueError("Confirm that the participant gave permission.")
+        if (self.subject == "other" or self.age < 18 or self.use == "existing") and not self.authorized_use:
+            raise ValueError("Confirm authorized use under the applicable research procedure.")
+        return self
+
+
+class Delivery(BaseModel):
+    mode: Literal["disabled", "secure_link"]
+
+
+def owned_session(conn, session_id, owner):
+    session = conn.execute("""SELECT * FROM assessment_sessions WHERE session_id=? AND owner_user_id=?
+        AND analysis_type='multimodal'""", (session_id, owner)).fetchone()
+    if not session:
+        raise HTTPException(404, "This multimodal analysis was not found.")
+    return session
+
+
+def intake(conn, session_id):
+    return conn.execute("SELECT * FROM multimodal_intake WHERE session_id=?", (session_id,)).fetchone()
+
+
+def ensure_editable(conn, session):
+    if session["status"] == "cancelled":
+        raise HTTPException(409, "This analysis was abandoned. Start a new analysis from Overview.")
+    if session["status"] == "completed" or conn.execute(
+        "SELECT 1 FROM report_jobs WHERE session_id=? AND status IN ('queued','running','completed')",
+        (session["session_id"],),
+    ).fetchone():
+        raise HTTPException(409, "Inputs are locked for this analysis.")
+
+
+def active_recordings(conn, session_id):
+    return {row["modality"]: row["asset_id"] for row in conn.execute("""SELECT a.modality,a.asset_id FROM uploaded_assets a
+        JOIN assessment_sessions s ON s.session_id=a.session_id AND s.owner_user_id=a.owner_user_id AND s.participant_id=a.participant_id
+        WHERE a.session_id=? AND a.upload_status='uploaded' AND a.validation_status='passed'
+        ORDER BY a.uploaded_at,a.rowid""", (session_id,))}
+
+
+def collection(conn, session, owner):
+    session_id = session["session_id"]
+    row = intake(conn, session_id)
+    saved = session_summary(conn, session_id, owner)
+    behavior = saved["behavioral"]
+    job = saved["analysis_job"]
+    model_job = job if job and job["kind"] == "multimodal" else None
+    from focus_checkpoints import checkpoint_exists
+    blockers, sources, selected, _ = scientific_inputs(conn, session)
+    return {
+        "session_id": session_id,
+        "status": session["status"],
+        "details": ({key: row[key] for key in ("subject", "age", "sex_male", "use")} if row else None),
+        "legacy": not row and bool(saved["assets"] or behavior or job),
+        "assets": [{key: asset[key] for key in ("asset_id", "modality", "original_filename")}
+                   for asset in saved["assets"] if asset["upload_status"] == "uploaded" and asset["validation_status"] == "passed"],
+        "cognition_recorded": bool(behavior and behavior["report_available"]),
+        "cognition_compatible": selected is not None,
+        "focus_unfinished": checkpoint_exists(conn, session_id),
+        "formats": FILE_FORMATS,
+        "history": [{"source_id": source["source_id"], "assessment_date": source["assessment_date"], "pdf_available": bool(source["issued_pdf_sha256"])} for source in sources],
+        "history_reason": HISTORY_BLOCKER,
+        "email_delivery": row["email_delivery"] if row else "disabled",
+        "email_available": bool(public_app_url()),
+        "verified_email": conn.execute("SELECT email FROM users WHERE user_id=? AND email_verified=1", (owner,)).fetchone()["email"],
+        "can_begin": not blockers and session["status"] not in ("cancelled", "completed"),
+        "blockers": blockers,
+        "job": model_job,
+    }
+
+
+@router.get("/{session_id}")
+def get_collection(session_id: str, authorization: str | None = Header(default=None)):
+    owner = current_user(authorization)["user_id"]
+    with closing(db()) as conn:
+        return collection(conn, owned_session(conn, session_id, owner), owner)
+
+
+@router.put("/{session_id}/details")
+def save_details(session_id: str, body: Details, authorization: str | None = Header(default=None)):
+    owner = current_user(authorization)["user_id"]
+    with closing(db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        session = owned_session(conn, session_id, owner)
+        ensure_editable(conn, session)
+        if conn.execute("SELECT 1 FROM uploaded_assets WHERE session_id=?", (session_id,)).fetchone() or conn.execute(
+            "SELECT 1 FROM behavioral_sessions WHERE assessment_session_id=?", (session_id,),
+        ).fetchone():
+            raise HTTPException(409, "Details are locked after measurements are added. Start a new analysis to change the assessed individual or details.")
+        marked_at = datetime.now(timezone.utc).isoformat()
+        permission = {"consent_version": CONSENT_VERSION, "scope": "permission_attestation",
+                      "age_group": "minor" if body.age < 18 else "adult", **body.model_dump(exclude={"age", "sex_male"})}
+        conn.execute("""INSERT INTO multimodal_intake(session_id,subject,age,sex_male,use)
+            VALUES (?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET subject=excluded.subject,age=excluded.age,
+            sex_male=excluded.sex_male,use=excluded.use,revision=revision+1""",
+            (session_id, body.subject, body.age, body.sex_male, body.use))
+        conn.execute("""UPDATE assessment_sessions SET consent_status='acknowledged',consent_recorded_at=?,
+            consent_data_json=?,updated_at=? WHERE session_id=?""", (marked_at, json.dumps(permission), int(time.time()), session_id))
+        return collection(conn, owned_session(conn, session_id, owner), owner)
+
+
+@router.put("/{session_id}/delivery")
+def save_delivery(session_id: str, body: Delivery, authorization: str | None = Header(default=None)):
+    owner = current_user(authorization)["user_id"]
+    with closing(db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        session = owned_session(conn, session_id, owner)
+        ensure_editable(conn, session)
+        if body.mode == "secure_link" and not public_app_url():
+            raise HTTPException(409, "Secure report links are unavailable in this installation.")
+        if not conn.execute("UPDATE multimodal_intake SET email_delivery=? WHERE session_id=?", (body.mode, session_id)).rowcount:
+            raise HTTPException(409, "Save the analysis details first.")
+        return collection(conn, session, owner)
+
+
+@router.post("/{session_id}/abandon", status_code=204)
+def abandon(session_id: str, authorization: str | None = Header(default=None)):
+    owner = current_user(authorization)["user_id"]
+    with closing(db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        session = owned_session(conn, session_id, owner)
+        if session["status"] != "cancelled":
+            ensure_editable(conn, session)
+            conn.execute("UPDATE assessment_sessions SET status='cancelled',updated_at=? WHERE session_id=?", (int(time.time()), session_id))
+
+
+def require_recording_intake(conn, session_id, owner, modality):
+    session = owned_session(conn, session_id, owner)
+    ensure_editable(conn, session)
+    row = intake(conn, session_id)
+    if not row or session["consent_status"] != "acknowledged":
+        raise HTTPException(409, "Complete the assessment details and record permission before adding recordings.")
+    if modality == "mri" and "eeg" not in active_recordings(conn, session_id):
+        raise HTTPException(409, "Add an EEG recording that passes the file check first.")
+    return row["revision"]
+
+
+def require_cognitive_intake(conn, session_id, owner):
+    session = owned_session(conn, session_id, owner)
+    ensure_editable(conn, session)
+    if not intake(conn, session_id) or set(active_recordings(conn, session_id)) != {"eeg", "mri"}:
+        raise HTTPException(409, "Complete the recording collection before saving linked cognitive measurements.")
+
+
+@router.post("/{session_id}/retry-email", status_code=204)
+def retry_email(session_id: str, authorization: str | None = Header(default=None)):
+    from report_jobs import wake_worker
+    owner = current_user(authorization)["user_id"]
+    with closing(db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        owned_session(conn, session_id, owner)
+        if not public_app_url():
+            raise HTTPException(409, "Secure report-link delivery is unavailable in this installation.")
+        updated = conn.execute("""UPDATE report_jobs SET email_status='pending',email_attempts=0,next_email_at=0
+            WHERE session_id=? AND owner_user_id=? AND kind='multimodal' AND status='completed'
+            AND email_status='failed' AND email_delivery='secure_link'
+            AND EXISTS (SELECT 1 FROM multimodal_intake WHERE session_id=? AND email_delivery='secure_link')""",
+            (session_id, owner, session_id)).rowcount
+        if not updated:
+            raise HTTPException(409, "There is no failed delivery to retry.")
+    wake_worker()
+
+@router.post("/{session_id}/cognitive-history/{source_id}")
+def use_cognitive_history(session_id: str, source_id: str, authorization: str | None = Header(default=None)):
+    owner = current_user(authorization)["user_id"]
+    with closing(db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        require_cognitive_intake(conn, session_id, owner)
+        session = owned_session(conn, session_id, owner)
+        _, sources, _, _ = scientific_inputs(conn, session)
+        source = next((row for row in sources if row["source_id"] == source_id), None)
+        if not source:
+            raise HTTPException(404, "No verified cognitive record is available for these recordings.")
+        if source["issuer"]:
+            pdf = conn.execute("SELECT issued_pdf FROM amfn_behavior_sources WHERE source_id=?", (source_id,)).fetchone()[0]
+            attach_signed_pdf(conn, session, owner, pdf)
+        select_source(conn, session_id, source_id)
+        return collection(conn, session, owner)
+
+
+@router.post("/{session_id}/cognitive-report")
+def verify_cognitive_report(session_id: str, file: UploadFile, authorization: str | None = Header(default=None)):
+    """Resolve an exact trusted PDF digest or an unchanged cached descriptive export."""
+    owner = current_user(authorization)["user_id"]
+    pdf = file.file.read(8 * 1024 * 1024 + 1)
+    if len(pdf) > 8 * 1024 * 1024:
+        raise HTTPException(413, "Choose a cognitive PDF smaller than 8 MB.")
+    if not pdf.startswith(b"%PDF-") or b"%%EOF" not in pdf[-1024:]:
+        raise HTTPException(422, "Choose a valid cognitive PDF.")
+    digest = hashlib.sha256(pdf).hexdigest()
+    with closing(db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        require_cognitive_intake(conn, session_id, owner)
+        session = owned_session(conn, session_id, owner)
+        _, sources, _, _ = scientific_inputs(conn, session)
+        signed = attach_signed_pdf(conn, session, owner, pdf)
+        source = next((row for row in sources if digest == row["pdf_sha256"]), None)
+        if signed or source:
+            select_source(conn, session_id, signed or source["source_id"])
+            return {"compatible": True, "collection": collection(conn, session, owner)}
+        row = conn.execute("""SELECT b.payload_json,b.task_version FROM behavioral_sessions b
+            JOIN assessment_sessions s ON b.assessment_session_id=s.session_id WHERE b.owner_user_id=?
+            AND s.owner_user_id=? AND b.participant_id=s.participant_id
+            AND s.consent_status='acknowledged' AND b.status='completed'
+            AND b.cognitive_pdf=?""", (owner, owner, pdf)).fetchone()
+        if not row:
+            raise HTTPException(422, "This report could not be verified for the current analysis.")
+        if not complete_tasks(json.loads(row["payload_json"]), row["task_version"]):
+            raise HTTPException(422, "This assessment is incomplete.")
+        return {"compatible": False, "reason": "Verified descriptive AttenDx report. " + COGNITION_BLOCKER}
+
+
+@router.get("/{session_id}/cognitive-history/{source_id}/pdf")
+def download_source_report(session_id: str, source_id: str, authorization: str | None = Header(default=None)):
+    owner = current_user(authorization)["user_id"]
+    with closing(db()) as conn:
+        session = owned_session(conn, session_id, owner)
+        _, sources, _, _ = scientific_inputs(conn, session)
+        source = next((row for row in sources if row["source_id"] == source_id and row["issued_pdf_sha256"]), None)
+        if not source:
+            raise HTTPException(404, "This compatible cognitive PDF is unavailable.")
+        pdf = conn.execute("SELECT issued_pdf FROM amfn_behavior_sources WHERE source_id=? AND owner_user_id=?",
+                           (source_id, owner)).fetchone()[0]
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="AttenDx-verified-cognitive-source.pdf"'})

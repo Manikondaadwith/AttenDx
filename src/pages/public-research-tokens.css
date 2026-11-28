@@ -1,0 +1,49 @@
+.attendx-access, .attendx-brief, .attendx-onboarding {
+  --ad-page: #F7F6F2;
+  --ad-surface: #FFFFFF;
+  --ad-primary: #A35430;
+  --ad-teal: #315B52;
+  --ad-text: #273330;
+  --ad-muted: #69746E;
+  --ad-border: #DFE3DD;
+  --ad-sage: #E8EFE9;
+  --ad-warm: #F3E6DA;
+  --ad-interface: Manrope, "DM Sans", system-ui, sans-serif;
+  --ad-editorial: "Source Serif 4", "Source Serif Pro", Georgia, serif;
+  font-family: var(--ad-interface);
+  color: var(--ad-text);
+  background: var(--ad-page);
+}
+:is(.attendx-access, .attendx-brief, .attendx-onboarding) :focus-visible {
+  outline: 2px solid var(--ad-teal);
+  outline-offset: 3px;
+}
+.ad-public-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 72px;
+  padding: 12px clamp(18px, 5vw, 72px);
+  background: var(--ad-surface);
+  border-bottom: 1px solid var(--ad-border);
+}
+.ad-public-brand { display: inline-flex; align-items: center; gap: 10px; font-size: 1.25rem; font-weight: 750; }
+.ad-public-brand img { width: 37px; height: 37px; object-fit: contain; }
+.ad-public-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  padding: 4px 0;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  background: transparent;
+  color: var(--ad-teal);
+  font-weight: 700;
+  font-size: inherit;
+}
+.ad-public-link:hover { color: var(--ad-primary); }
+.ad-brand-button { border: 0; padding: 0; background: transparent; color: var(--ad-text); border-radius: 4px; }
+.ad-brand-button:hover:not(:disabled) { color: var(--ad-teal); }
