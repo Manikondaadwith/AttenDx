@@ -1,3 +1,4 @@
+import { pilotAssessmentUrl } from "./pilotAssessmentUrl.js";
 import { BEHAVIORAL_FEATURE_SCHEMA_VERSION, BEHAVIORAL_TASK_VERSION } from "../features/behavioralAssessment.js";
 
 function key(participantId) { return `attendx-behavioral-sessions:${participantId}`; }
@@ -20,7 +21,7 @@ export async function hydrateBehavioralSessions(participantId, assessmentSession
   const token = localStorage.getItem("attendx-auth-token");
   if (!token) return readLocal(participantId);
   const query = assessmentSessionId ? `?assessment_session_id=${encodeURIComponent(assessmentSessionId)}` : "";
-  const response = await fetch(`/api/behavioral-sessions${query}`, { headers: { Authorization: `Bearer ${token}` } });
+  const response = await fetch(pilotAssessmentUrl(`/api/behavioral-sessions${query}`), { headers: { Authorization: `Bearer ${token}` } });
   if (!response.ok) throw new Error("Could not load saved behavioral sessions.");
   const remote = await response.json();
   const local = readLocal(participantId);
@@ -42,7 +43,7 @@ export async function saveBehavioralSession(participantId, record, { keepalive =
   const token = localStorage.getItem("attendx-auth-token");
   if (!token) return { ...record, persistence: "browser" };
   try {
-    const response = await fetch("/api/behavioral-sessions", {
+    const response = await fetch(pilotAssessmentUrl("/api/behavioral-sessions"), {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify({

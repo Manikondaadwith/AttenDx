@@ -1,3 +1,4 @@
+import { pilotAuthUrl } from "../services/pilotAuthUrl.js";
 import { useEffect, useRef, useState } from "react";
 import "./public-research-tokens.css";
 import "./account-access.css";
@@ -126,7 +127,7 @@ export default function Login({ onLogin, onResearch }) {
   }
 
   async function postJson(path, body) {
-    const response = await fetch(path, {
+    const response = await fetch(pilotAuthUrl(path), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),

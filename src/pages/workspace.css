@@ -1,4 +1,4 @@
-.attendx-workspace,.ad-aria-floating {
+.attendx-workspace,.ad-amoeba-floating {
   --ad-page:#F7F6F2; --ad-surface:#FFFFFF; --ad-text:#273330; --ad-secondary:#59665F;
   --ad-muted:#69746E; --ad-primary:#A35430; --ad-teal:#315B52; --ad-sage:#E8EFE9;
   --ad-warm:#F3E6DA; --ad-border:#DFE3DD;
@@ -11,27 +11,27 @@
   transition:grid-template-columns 190ms ease;
 }
 .attendx-workspace :focus-visible {outline:2px solid var(--ad-teal);outline-offset:3px;}
-.attendx-workspace.ad-side-collapsed {--ad-sidebar:72px;}
+.attendx-workspace.attendx-nav-collapsed {--ad-sidebar:72px;}
 .attendx-workspace.ad-focus-mode {display:block;}
-.ad-side {
+.attendx-nav {
   position:sticky;top:0;align-self:start;display:flex;flex-direction:column;gap:23px;height:100svh;
   padding:15px 12px;background:var(--ad-surface);border-right:1px solid var(--ad-border);overflow:auto;
 }
-.ad-side-brand,.ad-side nav button,.ad-menu-toggle,.ad-account-trigger,.ad-account-popover button {
+.attendx-nav-brand,.attendx-nav nav button,.ad-menu-toggle,.ad-account-trigger,.ad-account-popover button {
   background:transparent;color:var(--ad-text);border:0;display:flex;align-items:center;gap:9px;text-align:left;
 }
-.ad-side-brand {min-height:41px;padding:3px 7px;font-size:1.22rem;font-weight:750;}
-.ad-side-brand img {width:33px;height:33px;flex:none;object-fit:contain;}
-.ad-side-brand:hover,.ad-side nav button:hover {color:var(--ad-teal);}
-.ad-side nav {display:grid;gap:3px;}
-.ad-side nav p {padding:0 9px 4px;color:var(--ad-muted);font-size:.72rem;font-weight:750;text-transform:uppercase;letter-spacing:.08em;}
-.ad-side nav button {min-height:41px;padding:8px 9px;border-radius:8px;font-size:.88rem;font-weight:650;white-space:nowrap;}
-.ad-side nav button svg {flex:none;color:var(--ad-teal);}
-.ad-side nav button:hover {background:var(--ad-page);}
-.ad-side nav button[aria-current=page] {background:var(--ad-warm);color:#884628;}
-.ad-side nav button[aria-current=page] svg {color:var(--ad-primary);}
-.ad-side-footer {margin-top:auto;padding:9px;color:var(--ad-muted);font-size:.76rem;}
-.ad-work-main {min-width:0;}
+.attendx-nav-brand {min-height:41px;padding:3px 7px;font-size:1.22rem;font-weight:750;}
+.attendx-nav-brand img {width:33px;height:33px;flex:none;object-fit:contain;}
+.attendx-nav-brand:hover,.attendx-nav nav button:hover {color:var(--ad-teal);}
+.attendx-nav nav {display:grid;gap:3px;}
+.attendx-nav nav p {padding:0 9px 4px;color:var(--ad-muted);font-size:.72rem;font-weight:750;text-transform:uppercase;letter-spacing:.08em;}
+.attendx-nav nav button {min-height:41px;padding:8px 9px;border-radius:8px;font-size:.88rem;font-weight:650;white-space:nowrap;}
+.attendx-nav nav button svg {flex:none;color:var(--ad-teal);}
+.attendx-nav nav button:hover {background:var(--ad-page);}
+.attendx-nav nav button[aria-current=page] {background:var(--ad-warm);color:#884628;}
+.attendx-nav nav button[aria-current=page] svg {color:var(--ad-primary);}
+.attendx-nav-footer {margin-top:auto;padding:9px;color:var(--ad-muted);font-size:.76rem;}
+.attendx-workspace-main {min-width:0;}
 .ad-topbar {
   position:relative;display:flex;align-items:center;gap:13px;min-height:64px;
   padding:8px clamp(15px,3vw,36px);background:var(--ad-surface);border-bottom:1px solid var(--ad-border);
@@ -100,27 +100,27 @@
 .ad-history-cognitive {margin-top:20px;}
 .ad-history-cognitive li {display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--ad-border);}
 .ad-history-cognitive li div {flex:1 1 190px;}
-.ad-drawer-backdrop {display:none;}
+.attendx-nav-backdrop {display:none;}
 @media(min-width:851px) {
-  .ad-side-collapsed .ad-side :is(nav p,nav button span,.ad-side-brand span,.ad-side-footer) {display:none;}
-  .ad-side-collapsed .ad-side :is(.ad-side-brand,nav button) {justify-content:center;padding-inline:4px;}
+  .attendx-nav-collapsed .attendx-nav :is(nav p,nav button span,.attendx-nav-brand span,.attendx-nav-footer) {display:none;}
+  .attendx-nav-collapsed .attendx-nav :is(.attendx-nav-brand,nav button) {justify-content:center;padding-inline:4px;}
 }
 @media(max-width:850px) {
-  .attendx-workspace,.attendx-workspace.ad-side-collapsed {display:block;}
-  .ad-side {position:fixed;z-index:42;inset:0 auto 0 0;width:min(245px,85vw);visibility:hidden;transform:translateX(-100%);transition:transform 185ms ease,visibility 185ms allow-discrete;}
-  .ad-side-open {visibility:visible;transform:none;}
-  .ad-drawer-backdrop {display:block;position:fixed;z-index:41;inset:0;background:#27333055;border:0;}
+  .attendx-workspace,.attendx-workspace.attendx-nav-collapsed {display:block;}
+  .attendx-nav {position:fixed;z-index:42;inset:0 auto 0 0;width:min(245px,85vw);visibility:hidden;transform:translateX(-100%);transition:transform 185ms ease,visibility 185ms allow-discrete;}
+  .attendx-nav-open {visibility:visible;transform:none;}
+  .attendx-nav-backdrop {display:block;position:fixed;z-index:41;inset:0;background:#27333055;border:0;}
 }
 @media(max-width:600px) {
   .ad-analysis-cards {grid-template-columns:1fr;}
   .ad-choice {min-height:195px;}
 }
 @media(prefers-reduced-motion:reduce) {
-  .attendx-workspace,.ad-side,.ad-choice,.ad-start-button,.ad-start-button svg,.ad-fusion-art,.ad-tile-art {transition:none;}
+  .attendx-workspace,.attendx-nav,.ad-choice,.ad-start-button,.ad-start-button svg,.ad-fusion-art,.ad-tile-art {transition:none;}
 }
 @media print {
-  .attendx-workspace,.ad-work-main {display:block;background:white;}
-  .ad-side,.ad-topbar,.ad-aria-floating,.ad-drawer-backdrop {display:none!important;}
+  .attendx-workspace,.attendx-workspace-main {display:block;background:white;}
+  .attendx-nav,.ad-topbar,.ad-amoeba-floating,.attendx-nav-backdrop {display:none!important;}
 }
 
 .ad-topbar {position:sticky;top:0;z-index:35;min-height:60px;}
@@ -153,4 +153,11 @@
 .ad-work-loading i.ad-skeleton-activity {height:37px;width:min(295px,100%);margin-top:12px;}
 @media(prefers-reduced-motion:reduce) {
   .ad-account-popover {transition:none;}
+}
+
+/* Desktop grid positions are explicit: hidden or out-of-flow navigation must
+   never move the main workspace into the fixed-width sidebar track. */
+@media screen and (min-width:851px) {
+  .attendx-workspace:not(.ad-focus-mode) > .attendx-nav {grid-column:1;grid-row:1;min-width:0;}
+  .attendx-workspace:not(.ad-focus-mode) > .attendx-workspace-main {grid-column:2;grid-row:1;width:100%;min-width:0;}
 }

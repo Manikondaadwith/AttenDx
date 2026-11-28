@@ -1,3 +1,4 @@
+import { pilotAssessmentUrl } from "../services/pilotAssessmentUrl.js";
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 
@@ -14,7 +15,7 @@ export default function AccountSettings({ onClose, onDeleted, user, onUpdated })
     if (busy || !name.trim()) return;
     setBusy(true); setError(""); setSaved(false);
     try {
-      const response = await fetch("/api/onboarding/profile", {
+      const response = await fetch(pilotAssessmentUrl("/api/onboarding/profile"), {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("attendx-auth-token") },
         body: JSON.stringify({ name: name.trim() }),
@@ -32,7 +33,7 @@ export default function AccountSettings({ onClose, onDeleted, user, onUpdated })
     setBusy(true);
     setError("");
     try {
-      const response = await fetch("/api/account/delete", {
+      const response = await fetch(pilotAssessmentUrl("/api/account/delete"), {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("attendx-auth-token") },
         body: JSON.stringify({ password }),

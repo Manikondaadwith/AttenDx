@@ -1,4 +1,4 @@
-import { buildScoutAssessmentContext } from "./services/scoutAssessmentContext.js";
+import { usesVercelGateway } from "./services/apiUrl.js";
 
 // Use the Vite /api proxy by default. This keeps API and upload requests on
 // the page's origin and avoids bypassing the configured backend port.
@@ -14,19 +14,11 @@ export async function checkBackend() {
   return response.json();
 }
 
-export async function fetchScoutStatus() {
-  try {
-    const response = await fetch(`${API_BASE}/api/scout/status`, { signal: AbortSignal.timeout(5000) });
-    if (!response.ok) return { configured: false };
-    return await response.json();
-  } catch {
-    return { configured: false, unreachable: true };
-  }
-}
 
 // XMLHttpRequest is used for upload progress and cancellation. The backend
 // returns upload and structural-check metadata. Scientific QC is separate.
 export function uploadResearchFileWithProgress(modality, file, sessionId, onProgress, { previewOnly = false, companions = [] } = {}) {
+  if (usesVercelGateway) return uploadVercelRecording(modality, file, sessionId, onProgress, { previewOnly, companions });
   const xhr = new XMLHttpRequest();
   const formData = new FormData();
   formData.append("file", file);
@@ -51,96 +43,66 @@ export function uploadResearchFileWithProgress(modality, file, sessionId, onProg
   });
   return { promise, abort: () => xhr.abort() };
 }
-
-async function scoutRequest(path, body) {
+function uploadVercelRecording(modality, file, sessionId, onProgress, { previewOnly = false, companions = [] } = {}) {
   const controller = new AbortController();
-  const timeout = globalThis.setTimeout(() => controller.abort(), 55000);
-  let response;
-  try {
-    response = await fetch(`${API_BASE}${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: controller.signal,
+  let uploadId = null, finishing = false;
+  const endpoint = '/api/recording-uploads';
+  async function request(path, method, body, signal = controller.signal) {
+    const token = localStorage.getItem('attendx-auth-token');
+    if (!token) throw new Error('Sign in to upload recordings.');
+    const headers = { Authorization: `Bearer ${token}` };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const response = await fetch('/api/assessment?route='+encodeURIComponent(endpoint+path), {
+      method, headers, body: body===undefined ? undefined : JSON.stringify(body), signal,
     });
-  } catch (error) {
-    if (error.name === "AbortError") throw new Error("SCOUT took too long to respond. Please retry.");
-    throw new Error("SCOUT could not connect to the assessment service. Check that the backend is running, then retry.");
-  } finally {
-    globalThis.clearTimeout(timeout);
+    let data;
+    try { data=await response.json(); } catch { throw new Error('Recording service returned an invalid response.'); }
+    if (!response.ok) throw Object.assign(new Error(typeof data.detail==='string'?data.detail:'Recording upload failed.'),{status:response.status});
+    return data;
   }
-  let data = {};
-  try { data = await response.json(); } catch { /* Report a stable user-facing error below. */ }
-  if (!response.ok) {
-    const detail = Array.isArray(data.detail)
-      ? data.detail.map((item) => item?.msg || "Invalid request").join(" ")
-      : data.detail;
-    throw new Error(detail || "SCOUT is unavailable. Please try again later.");
-  }
-  return data;
-}
-
-export async function requestScoutChat({ messages, report, siteContext, onChunk, signal: externalSignal }) {
-  const controller = new AbortController();
-  const abortFromCaller = () => controller.abort();
-  externalSignal?.addEventListener("abort", abortFromCaller, { once: true });
-  const timeout = globalThis.setTimeout(() => controller.abort(), 55000);
-  let response;
-  try {
-    response = await fetch(`${API_BASE}/api/scout/chat/stream`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-      body: JSON.stringify({
-        messages: messages.slice(-16),
-        report_context: buildScoutAssessmentContext(report),
-        site_context: siteContext || null,
-      }),
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      let data = {};
-      try { data = await response.json(); } catch { /* Use the stable error below. */ }
-      const detail = Array.isArray(data.detail) ? data.detail.map((item) => item?.msg || "Invalid request").join(" ") : data.detail;
-      throw new Error(detail || "SCOUT is unavailable. Please retry.");
-    }
-    if (!response.body) throw new Error("SCOUT streaming is unavailable in this browser. Please reload and retry.");
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let completeText = "";
-    while (true) {
-      const { value, done } = await reader.read();
-      buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-      const frames = buffer.split("\n\n");
-      buffer = frames.pop() || "";
-      for (const frame of frames) {
-        const lines = frame.split("\n");
-        const eventType = lines.find((line) => line.startsWith("event:"))?.slice(6).trim();
-        const data = lines.filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).join("\n");
-        if (!data || data === "[DONE]") continue;
-        let chunk;
-        try { chunk = JSON.parse(data); } catch { continue; }
-        if (eventType === "error") throw new Error(chunk.detail || "SCOUT could not complete the response. Retry the question.");
-        if (typeof chunk.text === "string") {
-          completeText += chunk.text;
-          onChunk?.(completeText);
+  const promise = (async () => {
+    if (previewOnly) throw new Error('Use the guided multimodal recording collection.');
+    if (!file || !sessionId) throw new Error('Choose an assessment and a recording.');
+    const files=[file,...companions], total=files.reduce((s,f)=>s+f.size,0);
+    const start=await request('/start','POST',{modality,session_id:sessionId,files:files.map(f=>({name:f.name,size:f.size}))});
+    if (!/^[0-9a-f]{32}$/.test(start.upload_id)||start.chunk_bytes!==2097152) throw new Error('Invalid recording upload configuration.');
+    uploadId=start.upload_id;
+    let sent=0;
+    for (let i=0;i<files.length;i++) {
+      const f=files[i];
+      for (let offset=0;offset<f.size;offset+=start.chunk_bytes) {
+        const bytes=new Uint8Array(await f.slice(offset,offset+start.chunk_bytes).arrayBuffer());
+        let binary='';
+        for(let j=0;j<bytes.length;j+=16384) binary+=String.fromCharCode(...bytes.subarray(j,j+16384));
+        const payload={file_index:i,offset,data:btoa(binary)};
+        let ack;
+        for(let attempt=0;;attempt++) {
+          try { ack=await request('/'+uploadId+'/chunk','POST',payload);break; }
+          catch(error) {
+            if(controller.signal.aborted||attempt>=2||(error.status && ![502,503,504].includes(error.status)))throw error;
+            await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));
+          }
         }
+        if(ack.received!==offset+bytes.length)throw new Error('Recording transfer offset mismatch.');
+        sent+=bytes.length;onProgress?.(Math.min(99,Math.round(100*sent/total)));
       }
-      if (done) break;
     }
-    if (!completeText.trim()) throw new Error("SCOUT returned an empty response. Please retry.");
-    return { response: completeText.trim() };
-  } catch (error) {
-    if (externalSignal?.aborted) throw error;
-    if (error.name === "AbortError") throw new Error("SCOUT took too long to respond. Please retry.");
-    if (error instanceof TypeError) throw new Error("SCOUT could not connect to the assessment service. Check that the backend is running, then retry.");
+    finishing=true;
+    await request('/'+uploadId+'/finish','POST');
+    for(let i=0;i<240;i++) {
+      const result=await request('/'+uploadId+'/status','GET');
+      if(result.state==='complete'){onProgress?.(100);return result.result;}
+      if(result.state==='failed'||result.state==='cancelled')throw new Error(result.detail||'Recording upload did not complete.');
+      if(result.state!=='checking')throw new Error('Recording check was interrupted. Refresh the assessment.');
+      await new Promise(resolve=>setTimeout(resolve,2000));
+      if(controller.signal.aborted)throw new DOMException('Upload cancelled','AbortError');
+    }
+    throw new Error('Recording check is still running. Refresh the assessment before retrying.');
+  })().catch(async error=>{
+    if(uploadId&&!finishing) {
+      try { await request('/'+uploadId+'/cancel','POST',undefined,AbortSignal.timeout(10000)); } catch { /* bounded server cleanup on expiry */ }
+    }
     throw error;
-  } finally {
-    globalThis.clearTimeout(timeout);
-    externalSignal?.removeEventListener("abort", abortFromCaller);
-  }
-}
-
-export function requestScoutSummary(report) {
-  return scoutRequest("/api/scout/summary", { report_context: buildScoutAssessmentContext(report) });
+  });
+  return {promise,abort:()=>controller.abort()};
 }

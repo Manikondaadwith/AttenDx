@@ -2,6 +2,10 @@
 
 The frontend is a Vite application. Build it with `npm ci && npm run build`, then serve `dist/`. Start FastAPI from `backend/` with Python 3.11 and `uvicorn main:app`. Route `/api` through the authenticated backend.
 
+The existing Hobby Vercel project uses the checked-in `vercel.json` command to enable `VITE_ATTENDX_VERCEL_GATEWAY=1`. The `api/` handlers connect to the private Space using the server-only `ATTENDX_HF_TOKEN` and `ATTENDX_GATEWAY_SECRET`. Keep the gateway flag unset in local development so requests go through the Vite API proxy. Copy only `src/`, `public/`, `api/`, `server/`, `index.html`, `package*.json`, `vite.config.js`, `vercel.json` and `.vercelignore` into Vercel staging. Keep its existing project link and production secrets in Vercel.
+
+The private Space runs the cloud upload, Turso, Gmail and ZeroGPU integrations. Retrieve the current Space revision with an authorized Hugging Face credential before making backend changes. The local SQLite backend and the private Space have different infrastructure adapters. Keep the Space private and pin the scientific artifacts separately from application source.
+
 Required private settings include `AUTH_TOKEN_SECRET`, `AUTH_EMAIL_OTP_SECRET`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `ATTENDX_AUTH_DB_PATH` and `ATTENDX_UPLOAD_DIR`. Optional settings include `ATTENDX_PUBLIC_APP_URL`, `ATTENDX_SCIENTIFIC_PYTHON`, `ATTENDX_MRI_DEVICE`, `ATTENDX_SCIENCE_THREADS`, `ATTENDX_SCIENCE_TIMEOUT_SECONDS`, `ATTENDX_SCIENCE_START_FREE_MIB` and `ATTENDX_SCIENCE_STOP_FREE_MIB`.
 
 Do not use the local database or uploads. Create deployment database and private storage with account isolation, backups and the retention policy.

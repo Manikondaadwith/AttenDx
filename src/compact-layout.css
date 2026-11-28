@@ -38,22 +38,22 @@ body {font-size:14px;background:#f7f8fa;}
 .app-shell .behavioral-instruction-card h1 {font-size:28px;}
 .app-shell .behavioral-instruction-card > p {font-size:14px;line-height:1.6;}
 .app-shell .behavioral-instruction-card {padding:28px;}
-.assistant-window.scout-assistant-window {box-shadow:0 12px 38px #24323c1c;border-radius:14px;}
-.assistant-window .scout-panel-header {min-height:56px;padding:10px 12px;}
-.assistant-window .scout-panel-header strong {font-size:15px;}
-.assistant-window .scout-panel-header small {font-size:11px;}
-.assistant-window .scout-message {font-size:13px;padding:9px 11px;line-height:1.55;}
-.assistant-window .scout-markdown,.assistant-window .scout-markdown p,.assistant-window .scout-markdown li {font-size:inherit;line-height:inherit;}
-.assistant-window .scout-suggestions button {font-size:12px;padding:7px 9px;}
-.assistant-window .scout-composer textarea {font-size:14px;min-height:38px;}
-.scout-error button {margin-left:8px;border:0;background:none;color:#8c421f;text-decoration:underline;font:inherit;}
+.assistant-window.amoeba-legacy-assistant-window {box-shadow:0 12px 38px #24323c1c;border-radius:14px;}
+.assistant-window .amoeba-legacy-panel-header {min-height:56px;padding:10px 12px;}
+.assistant-window .amoeba-legacy-panel-header strong {font-size:15px;}
+.assistant-window .amoeba-legacy-panel-header small {font-size:11px;}
+.assistant-window .amoeba-legacy-message {font-size:13px;padding:9px 11px;line-height:1.55;}
+.assistant-window .amoeba-legacy-markdown,.assistant-window .amoeba-legacy-markdown p,.assistant-window .amoeba-legacy-markdown li {font-size:inherit;line-height:inherit;}
+.assistant-window .amoeba-legacy-suggestions button {font-size:12px;padding:7px 9px;}
+.assistant-window .amoeba-legacy-composer textarea {font-size:14px;min-height:38px;}
+.amoeba-legacy-error button {margin-left:8px;border:0;background:none;color:#8c421f;text-decoration:underline;font:inherit;}
 .flow-route-note {margin:12px 0 0;color:#6b7280;font-size:12px;line-height:1.5;}
 .flow-aside .text-button {font-size:13px;}
 @media(min-width:851px){.app-shell:not(.sidebar-collapsed) .sidebar {width:210px;padding:18px 10px;}}
 @media(max-width:600px){
  .app-shell .flow-dashboard {padding:16px;}.app-shell .flow-welcome {padding:18px;}.app-shell .flow-welcome h2 {font-size:24px;}
  .login-screen .login-card:has(.access-brand) {padding:24px;}
- .login-screen .login-form input:not([type=checkbox]),.assistant-window .scout-composer textarea {font-size:16px;}
+ .login-screen .login-form input:not([type=checkbox]),.assistant-window .amoeba-legacy-composer textarea {font-size:16px;}
 }
 .tour-launch{margin:0 24px 24px}
 .guided-tour-card{position:fixed;right:24px;bottom:24px;z-index:1200;width:min(380px,calc(100vw - 32px));padding:22px;background:#fff;border:1px solid #dec3ad;border-radius:16px;box-shadow:0 12px 40px #24323c25}

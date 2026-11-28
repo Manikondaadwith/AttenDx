@@ -47,23 +47,40 @@ export function useMultimodalJobs(sessionKey, sessions, onReport, visibleSession
     if (!polling) return;
     let current=true;
     let timer;
+    let running = false;
+    let failures = 0;
     async function poll() {
-      await Promise.all(polling.split(",").map(async jobId=>{
+      if (!current || document.hidden || running) return;
+      running = true;
+      const outcomes = await Promise.all(polling.split(",").map(async jobId=>{
         try {
           const job=await getAnalysisJob(jobId);
           if (!current) return;
           watch(job);
           setErrors(errors=>errors[job.session_id] ? {...errors,[job.session_id]:""} : errors);
+          return true;
         } catch (reason) {
           if (!current) return;
           const item=Object.values(jobs).find(job=>job.job_id===jobId);
           if (item) setErrors(errors=>({...errors,[item.session_id]:reason.message}));
+          return false;
         }
       }));
-      if (current) timer=setTimeout(poll,2500);
+      running = false;
+      failures = outcomes.some(result => result === false) ? Math.min(failures + 1, 3) : 0;
+      if (current && !document.hidden) timer=setTimeout(poll,3000 * 2 ** failures);
     }
-    poll();
-    return () => {current=false;clearTimeout(timer);};
+    function visibilityChanged() {
+      clearTimeout(timer);
+      if (!document.hidden) void poll();
+    }
+    void poll();
+    document.addEventListener("visibilitychange", visibilityChanged);
+    return () => {
+      current=false;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visibilityChanged);
+    };
   },[polling,watch]);
 
   return {jobs, errors, notices, watch, dismiss:id=>setNotices(current=>current.filter(job=>job.job_id!==id))};

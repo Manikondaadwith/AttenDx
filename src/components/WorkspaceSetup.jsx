@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { ArrowRight, ChevronDown, LoaderCircle } from "lucide-react";
-import AriaMark from "./AriaMark.jsx";
+import AmoebaMark from "./AmoebaMark.jsx";
 import "../pages/public-research-tokens.css";
 import "./workspace-setup.css";
 
@@ -90,19 +90,19 @@ export default function WorkspaceSetup({ accountId, onComplete, onSignOut }) {
           </span>
         </button>
       </form>
-      <details className="ad-onboarding-aria">
+      <details className="ad-onboarding-amoeba">
         <summary>
-          <span className="ad-onboarding-aria-mark"><AriaMark size={100}/></span>
+          <span className="ad-onboarding-amoeba-mark"><AmoebaMark size={100}/></span>
           <span>
-            <strong>Meet ARIA.</strong>
+            <strong>Meet Amoeba.</strong>
             <small>Your intelligent research companion.</small>
-            <span className="ad-onboarding-discover">Discover ARIA <ChevronDown size={14} aria-hidden="true"/></span>
+            <span className="ad-onboarding-discover">Discover Amoeba <ChevronDown size={14} aria-hidden="true"/></span>
           </span>
         </summary>
-        <div className="ad-onboarding-aria-copy">
-          <h2>Assessment and Research Insight Assistant</h2>
-          <p>ARIA will help you navigate AttenDx, understand your measurements and explore the research behind your results.</p>
-          <p className="ad-onboarding-aria-note">Available when you need it. Always optional.</p>
+        <div className="ad-onboarding-amoeba-copy">
+          <h2>Adaptive Multimodal Overview and Evidence-Based Assistance</h2>
+          <p>Amoeba will help you navigate AttenDx, understand assessment concepts and explore the research behind your results. It does not read private participant measurements.</p>
+          <p className="ad-onboarding-amoeba-note">Available when you need it. Always optional.</p>
         </div>
       </details>
     </main>

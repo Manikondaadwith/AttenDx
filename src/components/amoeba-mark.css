@@ -1,0 +1,7 @@
+.ad-amoeba-mark {
+  display:block;
+  flex:none;
+  width:var(--amoeba-mark-size);
+  height:var(--amoeba-mark-size);
+  background:transparent;
+}

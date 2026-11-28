@@ -38,9 +38,9 @@ export default function VerificationCode({ value, onChange, firstInputRef, disab
     }
   }
 
-  return <fieldset className="ad-code">
-    <legend>Verification code</legend>
-    <div className="ad-code-digits" role="group" aria-label="Verification digits" aria-describedby={describedBy}>
+  return <div className="attendx-verification-code" role="group" aria-labelledby="attendx-verification-label" aria-describedby={describedBy}>
+    <span id="attendx-verification-label" className="attendx-verification-label">Verification code</span>
+    <div className="attendx-verification-digits">
       {Array.from({ length: CODE_LENGTH }, (_, index) => <input
         key={index}
         ref={element => {
@@ -60,5 +60,5 @@ export default function VerificationCode({ value, onChange, firstInputRef, disab
         }}
       />)}
     </div>
-  </fieldset>;
+  </div>;
 }

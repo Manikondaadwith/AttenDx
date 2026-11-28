@@ -3,10 +3,14 @@ import { Activity, Brain, Scan, ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, 
 import { EEGArt, MRIArt, CognitiveArt } from "../components/MultimodalArt.jsx";
 import ConvergenceSculpture from "../components/ConvergenceSculpture.jsx";
 import { uploadResearchFileWithProgress } from "../api.js";
+import { pilotAssessmentUrl } from "../services/pilotAssessmentUrl.js";
+import { usesVercelGateway } from "../services/apiUrl.js";
+// ATTENDX_ORIGINAL_SOURCE_V1
 import {
   verifyCognitivePdf, selectCognitiveHistory, downloadVerifiedCognitivePdf, abandonMultimodal, beginMultimodal, getMultimodal, retryMultimodalEmail, saveMultimodalDetails, saveReportDelivery,
 } from "../services/participantRepository.js";
-import { analysisVisual, collectionStage, reportHref } from "./multimodalState.js";
+import { analysisVisual, collectionStage, reportHref, autoAnalysisDecision } from "./multimodalState.js";
+import { recordingSlots, addRecordingFiles, recordingBundle } from "./recordingBundle.js";
 import "./multimodal.css";
 
 const fileStages = {
@@ -14,7 +18,9 @@ const fileStages = {
   mri: { kicker:"MRI · Brain structure", title:"A closer look within.", description:"Next, add a structural brain MRI scan to complement your EEG recording.", art:MRIArt, name:"MRI" },
 };
 const cognitionChoices = [
-  { kind:"task", title:"Perform assessment", subtitle:"Start a new attention and cognitive performance assessment." },
+  { kind:"task", title:"Perform assessment", subtitle:usesVercelGateway
+    ? "Complete the browser tasks and automatically run an experimental multimodal demonstration."
+    : "Start a new attention and cognitive performance assessment." },
   { kind:"import", title:"Import a report", subtitle:"Already have an AttenDx cognitive assessment PDF? Upload it here." },
   { kind:"history", title:"Use analysis history", subtitle:"Select a compatible cognitive assessment from your previous analyses." },
 ];
@@ -27,7 +33,7 @@ const jobCopy = {
   preprocessing_mri: ["MRI preprocessing", "Preparing the MRI scan.", "AttenDx is generating the gray-matter representation."],
   processing_behavior: ["Behavioral processing", "Checking cognitive measurements.", "AttenDx is applying the frozen behavioral feature transformations."],
   feature_validation: ["Feature validation", "Checking extracted features.", "AttenDx is verifying the input shapes for Model 3."],
-  fusion: ["Multimodal fusion", "Bringing the perspectives together.", "AMFN is evaluating the compatible measurements."],
+  fusion: ["Multimodal fusion", "Bringing the perspectives together.", "AMFN is evaluating the saved inputs. Browser-task inputs are experimental proxies."],
   report: ["Report generation", "Preparing your report.", "Your report will appear here and in Analysis history when it is saved."],
   complete: ["", "Your report is ready.", "Your multimodal analysis is complete."],
   failed: ["", "Your analysis needs attention.", "Your saved measurements are still available."],
@@ -117,7 +123,7 @@ function DetailsForm({ previous, onSave, busy, heading }) {
         <details>
           <summary>Read consent and data information <ArrowDown size={13} aria-hidden="true"/></summary>
           <p>Follow the approved consent or data-use procedure that applies to your project and keep its records separately. This form records your confirmation. Participants can stop at any time. Research outputs do not establish a diagnosis.</p>
-          <p>Recordings and task measurements are stored with this account. ARIA does not receive these files or measurements. Any report email requires a separate opt-in.</p>
+          <p>Recordings and task measurements are stored with this account. Amoeba does not receive these files or measurements. Any report email requires a separate opt-in.</p>
         </details>
         {minor ? <>
           {permission("guardian_permission","A parent or legal guardian gave permission under the applicable procedure.")}
@@ -146,13 +152,49 @@ function FileDrop({ name, accepts, onFile, disabled, multiple=false }) {
     if (!disabled && file) onFile(file);
   }}>
     <Upload size={19} strokeWidth={1.5} aria-hidden="true"/>
-    <p id={label}>Drop your {name} file here</p>
+    <p id={label}>Drop your {name} {multiple ? "files" : "file"} here</p>
     <button type="button" className="amfn-browse" disabled={disabled} aria-label={`Browse ${name} files`} onClick={()=>input.current.click()}>Browse files</button>
     <input ref={input} multiple={multiple} type="file" accept={accepts.join(",")} aria-labelledby={label} hidden onChange={event => {
       const file = multiple ? Array.from(event.target.files) : event.target.files[0];
       event.target.value = "";
       if (file) onFile(file);
     }}/>
+  </div>;
+}
+
+function RecordingBundlePicker({ stage, onUpload, disabled }) {
+  const [selected, setSelected] = useState({});
+  const [problem, setProblem] = useState("");
+  const slots = recordingSlots(stage);
+  const bundle = recordingBundle(stage, selected);
+  function choose(files, slot = null) {
+    if (disabled || !files.length) return;
+    try { setSelected(addRecordingFiles(stage, selected, files, slot)); setProblem(""); }
+    catch (error) { setProblem(error.message); }
+  }
+  return <div className="amfn-recording-bundle">
+    <FileDrop name={stage === "eeg" ? "EEG recording and sidecars" : "MRI recording and metadata"}
+      accepts={slots.flatMap(slot=>slot.accepts.split(","))} multiple onFile={choose} disabled={disabled}/>
+    <p className="amfn-helper">Add all files together or browse for each file separately. Nothing is uploaded until you select Upload and check.</p>
+    {slots.map(slot=><div className="amfn-recording-slot" key={slot.key}>
+      <label className="amfn-recording-label">
+        <strong>{slot.label}</strong>
+        <small>{slot.required ? "Required" : "Only if the SET stores samples in an external FDT"}</small>
+        <input type="file" accept={slot.accepts} disabled={disabled} onChange={event=>{
+          const files=Array.from(event.target.files || []); event.target.value=""; choose(files,slot.key);
+        }}/>
+      </label>
+      {selected[slot.key] && <div className="amfn-recording-selected">
+        <span title={selected[slot.key].name}><Check size={14} aria-hidden="true"/> {selected[slot.key].name}</span>
+        <button className="amfn-link" type="button" disabled={disabled} onClick={()=>{
+          setSelected(previous=>{ const next={...previous}; delete next[slot.key]; return next; }); setProblem("");
+        }} aria-label={`Remove ${slot.label}`}>Remove</button>
+      </div>}
+    </div>)}
+    {stage === "eeg" && <p className="amfn-helper">Include the matching FDT if the SET references one. Do not rename or substitute metadata from another recording. The server checks the actual FDT reference and signal compatibility.</p>}
+    {problem && <p role="alert" className="amfn-error">{problem}</p>}
+    {bundle.message && <p className="amfn-helper" role="status">{bundle.message}</p>}
+    <MultimodalAction disabled={disabled || !!problem || !bundle.files} onClick={()=>onUpload(bundle.files)}>Upload and check {stage.toUpperCase()}</MultimodalAction>
   </div>;
 }
 
@@ -165,7 +207,7 @@ function Recording({ stage, data, heading, busy, checking, accepted, onUpload, o
     <p className="amfn-kicker">{spec.kicker}</p>
     <h2 ref={heading} tabIndex={-1}>{spec.title}</h2>
     <p className="amfn-description">{spec.description}</p>
-    <FileDrop name={spec.name} multiple accepts={[...data.formats[stage], ...(stage==="eeg"?[".tsv",".fdt"]:[".json"])]} onFile={onUpload} disabled={busy || accepted}/>
+    <RecordingBundlePicker key={stage} stage={stage} onUpload={onUpload} disabled={busy || accepted}/>
     <p className="amfn-formats">{stage==="eeg"?"SET + channels.tsv · Include FDT if referenced":"T1 NIfTI + acquisition JSON"} <span>Up to 200 MB</span></p>
     {busy && <p className="amfn-file-status" role="status">Checking compatibility…</p>}
     {accepted && <p className="amfn-file-status" role="status"><Check size={16} aria-hidden="true"/> Recording accepted for collection. AMFN compatibility requires additional checks.</p>}
@@ -177,7 +219,19 @@ function Recording({ stage, data, heading, busy, checking, accepted, onUpload, o
   </>;
 }
 
-function Cognitive({ stage, data, heading, onChoose, onBack, onPdf, onSelectHistory, onDownloadVerified, onReturn, busy }) {
+// ATTENDX_AUTO_ANALYSIS_V1
+function DeliveryPreference({data, busy, onDelivery}) {
+  return <div className="amfn-email-pref">
+    <label className="amfn-check">
+      <input type="checkbox" checked={data.email_delivery==="secure_link"} disabled={!data.email_available || busy}
+        onChange={event=>onDelivery(event.target.checked ? "secure_link" : "disabled")}/>
+      <span>Email a sign-in link to {data.verified_email} when my report is ready</span>
+    </label>
+    {!data.email_available && <p className="amfn-helper">Email delivery is unavailable until the operator configures the public HTTPS application URL.</p>}
+  </div>;
+}
+
+function Cognitive({ stage, data, heading, onChoose, onBack, onPdf, onSelectHistory, onDownloadVerified, onReturn, busy, onDelivery }) {
   if (stage === "cognition_import" || stage === "cognition_history") {
     const importing = stage === "cognition_import";
     return <>
@@ -204,17 +258,20 @@ function Cognitive({ stage, data, heading, onChoose, onBack, onPdf, onSelectHist
   return <>
     <p className="amfn-kicker">Cognition · Attention &amp; performance</p>
     <h2 ref={heading} tabIndex={-1}>Complete the picture.</h2>
-    <p className="amfn-description">Your brain recordings are added. Choose how to include cognitive measurements in your multimodal analysis.</p>
+    <p className="amfn-description">{usesVercelGateway
+      ? "Your brain recordings are added. Browser task scores are experimental proxies for the model’s HBN and NIH inputs."
+      : "Your brain recordings are added. Choose how to include cognitive measurements in your multimodal analysis."}</p>
     <div className="amfn-cognitive-choices">
-      {cognitionChoices.map(choice=><button type="button" key={choice.kind} onClick={()=>onChoose(choice.kind)}>
+      {cognitionChoices.map(choice=><button type="button" key={choice.kind} disabled={busy} onClick={()=>onChoose(choice.kind)}>
         <CognitiveArt kind={choice.kind}/>
         <span><strong>{choice.kind==="task" && data.focus_unfinished?"Continue assessment":choice.title}</strong>
           <small>{choice.kind==="task" && data.focus_unfinished?"Resume your unfinished cognitive assessment.":choice.subtitle}</small></span>
         <ChevronRight size={16} aria-hidden="true"/>
       </button>)}
     </div>
-    <div className="amfn-actions"><Back onClick={onBack}/>
-      {(data.cognition_recorded || data.cognition_compatible) && <button className="amfn-link" type="button" onClick={onReturn}>Back to readiness <ArrowRight size={14} aria-hidden="true"/></button>}
+    <DeliveryPreference data={data} busy={busy} onDelivery={onDelivery}/>
+    <div className="amfn-actions"><Back onClick={onBack} disabled={busy}/>
+      {(data.cognition_recorded || data.cognition_compatible) && <button className="amfn-link" type="button" onClick={onReturn}>View analysis status <ArrowRight size={14} aria-hidden="true"/></button>}
     </div>
   </>;
 }
@@ -234,10 +291,10 @@ function DeliveryNote({ job, onRetry, busy }) {
 
 function Convergence({ visual, data, job, heading, onEdit, onChooseCognition, onStart, onDelivery, onHistory, onRetry, busy, jobError }) {
   const completed = visual === "complete";
-  const editing = ["ready", "failed", "cancelled"].includes(visual);
+  const editing = ["failed", "cancelled"].includes(visual);
   const mesh = ["queued","running","failed","cancelled"].includes(visual) ? "ready" : visual;
   const [kicker,title,copy] = jobCopy[visual === "preparing" || visual === "running" ? job?.phase : visual] || jobCopy[visual] || [
-    "", "Everything comes together.", data.cognition_compatible ? "Your verified measurements are saved."
+    "", "Everything comes together.", data.cognition_compatible ? "Your measurements are saved."
       : "Your recordings and descriptive cognitive measurements are saved.",
   ];
   return <>
@@ -263,21 +320,14 @@ function Convergence({ visual, data, job, heading, onEdit, onChooseCognition, on
           <button className="amfn-link" type="button" onClick={onChooseCognition}>Choose cognitive source</button>
           <MultimodalAction onClick={onStart} disabled={busy || !data.can_begin} describedBy={data.can_begin ? undefined : "amfn-readiness"}>Begin analysis</MultimodalAction>
         </div>
-        <div className="amfn-email-pref">
-          <label className="amfn-check">
-            <input type="checkbox" checked={data.email_delivery==="secure_link"} disabled={!data.email_available || busy}
-              onChange={event=>onDelivery(event.target.checked ? "secure_link" : "disabled")}/>
-            <span>Email a sign-in link to {data.verified_email}</span>
-          </label>
-          {!data.email_available && <p className="amfn-helper">Email delivery requires a configured HTTPS application URL.</p>}
-        </div>
+        <DeliveryPreference data={data} busy={busy} onDelivery={onDelivery}/>
       </div>}
     </section>
     {completed && <DeliveryNote job={job} onRetry={onRetry} busy={busy}/>}
   </>;
 }
 
-export default function Multimodal({ id, job, jobError, onCreate, onActivate, onSessionChanged, onTasks, onHistory, onStartNew, onJob }) {
+export default function Multimodal({ id, job, jobError, onCreate, onActivate, onSessionChanged, onTasks, onHistory, onStartNew, onJob, autoStartRequest, onAutoStartHandled }) {
   const [data,setData] = useState(null);
   const [loading,setLoading] = useState(Boolean(id));
   const [loadFailure,setLoadFailure] = useState(null);
@@ -288,6 +338,10 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
   const [accepted,setAccepted] = useState(false);
   const [error,setError] = useState("");
   const pending = useRef(false);
+  // ATTENDX_REVIEWER_DEMO_V1
+  const handledAutoRequest = useRef(null);
+  const resumedDemo = useRef(null);
+  const [startRequested, setStartRequested] = useState(false);
   const transfer = useRef(null);
   const timer = useRef(null);
   const heading = useRef(null);
@@ -340,6 +394,43 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
     finally { pending.current=false; setBusy(false); }
   }
 
+  async function importOriginal(file) {
+    if (!file) return;
+    return perform(async()=>{
+      if(file.size>32768) throw new Error("Choose a participant-only source JSON, not a full cohort export.");
+      const body=JSON.parse(await file.text());
+      if(!window.confirm("Confirm these are original HBN measurements for the same participant and visit, and this cloud processing is authorized.")) return;
+      body.confirmed=true;
+      const response=await fetch(pilotAssessmentUrl(`/api/multimodal/${encodeURIComponent(id)}/original-source`),{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${localStorage.getItem("attendx-auth-token")}`},body:JSON.stringify(body)});
+      const result=await response.json();
+      if(!response.ok) throw new Error(typeof result.detail==="string" ? result.detail : "Original source import failed.");
+      setData(result);go(null);setStartRequested(true);
+    });
+  }
+  function startAnalysis() {
+    return perform(async()=>{
+      if (!data?.can_begin || data.session_id!==id) throw new Error("The analysis is not ready to start.");
+      focusNext.current=true;
+      onJob(await beginMultimodal(id));
+    });
+  }
+
+  useEffect(()=>{
+    const taskRequest = autoStartRequest && handledAutoRequest.current!==autoStartRequest;
+    const resumeSaved = usesVercelGateway && Boolean(data?.can_begin && data?.cognition_recorded && resumedDemo.current!==id);
+    const decision = autoAnalysisDecision({requested:taskRequest || startRequested || resumeSaved, loading, stage, data, id, job, busy:busy || pending.current});
+    if (decision==="wait") return;
+    if (taskRequest) {
+      handledAutoRequest.current=autoStartRequest;
+      onAutoStartHandled?.();
+    }
+    if (startRequested) setStartRequested(false);
+    if (decision==="submit") {
+      resumedDemo.current=id;
+      void startAnalysis();
+    }
+  },[autoStartRequest,startRequested,loading,stage,data,id,job,busy]);
+
   function save(body) {
     return perform(async()=>{
       const sessionId = draftId.current || (await onCreate()).session_id;
@@ -384,6 +475,7 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
       if (!result.compatible) throw new Error(result.reason);
       setData(result.collection);
       go(null);
+      setStartRequested(true);
     });
   }
 
@@ -403,9 +495,25 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
         <h2>{data.legacy ? "Start a new collection." : "This analysis was abandoned."}</h2>
         <p className="amfn-description">{data.legacy ? "This analysis predates the new intake and cannot verify which individual the existing measurements belong to. Saved reports are available in Analysis history." : "Start a new analysis to add measurements."}</p>
         <MultimodalAction onClick={onStartNew} disabled={busy}>New analysis</MultimodalAction>
+      </section> : visual==="ready" ? <section className="amfn-card">
+        <h2 ref={heading} tabIndex={-1}>{!data.can_begin ? "Measurements saved." : busy || (autoStartRequest && handledAutoRequest.current!==autoStartRequest) || startRequested ? "Submitting your analysis…" : "Analysis ready."}</h2>
+        {!data.can_begin ? <>
+          <p className="amfn-description">Your inputs are saved. Analysis has not started because the following requirements remain:</p>
+          <ul id="amfn-readiness" className="amfn-blockers">{data.blockers.map((blocker,index)=><li key={index}>{blocker}</li>)}</ul>
+          <div className="amfn-ready-actions">
+            <button type="button" className="amfn-link" onClick={()=>go("cognition")} disabled={busy}>Choose cognitive source / email preference</button>
+            {usesVercelGateway && <label className="amfn-link">Import original HBN source JSON <input type="file" accept=".json,application/json" disabled={busy} onChange={event=>{const file=event.target.files?.[0];event.target.value="";void importOriginal(file);}}/></label>}
+            <button type="button" className="amfn-link" onClick={()=>go("eeg")} disabled={busy}>Edit recordings</button>
+            <MultimodalAction disabled={busy} onClick={()=>{setLoading(true);setStartRequested(true);setRetry(value=>value+1);}}>Check again</MultimodalAction>
+          </div>
+        </> : <>
+          <p role="status" className="amfn-description">{busy ? "Submitting the saved measurements to the analysis service." : "Your saved inputs are ready for the analysis service."}</p>
+          {!busy && !startRequested && !(autoStartRequest && handledAutoRequest.current!==autoStartRequest) && <MultimodalAction onClick={startAnalysis}>{error ? "Retry analysis" : "Resume analysis"}</MultimodalAction>}
+        </>}
+        {error && <p className="amfn-error" role="alert">{error}</p>}
       </section> : visual ? <>
         <Convergence visual={visual} data={data} job={job || data.job} heading={heading} busy={busy} jobError={jobError}
-          onEdit={()=>go("eeg")} onChooseCognition={()=>go("cognition")} onStart={()=>perform(async()=>onJob(await beginMultimodal(id)))}
+          onEdit={()=>go("eeg")} onChooseCognition={()=>go("cognition")} onStart={startAnalysis}
           onDelivery={mode=>perform(async()=>setData(await saveReportDelivery(id,mode)))}
           onHistory={onHistory} onRetry={()=>perform(async()=>{await retryMultimodalEmail(id);onSessionChanged(id);})}/>
         {error && <p className="amfn-wide-error amfn-error" role="alert">{error}</p>}
@@ -419,8 +527,9 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
                 onKeep={()=>go(current==="eeg" ? "mri" : "cognition")}/> :
                 <Cognitive stage={current} data={data} heading={heading} onBack={()=>go(current==="cognition" ? "mri" : "cognition")}
                   onPdf={checkPdf} busy={busy} onReturn={()=>go(null)}
+                  onDelivery={mode=>perform(async()=>setData(await saveReportDelivery(id,mode)))}
                   onDownloadVerified={source=>perform(()=>downloadVerifiedCognitivePdf(id,source))}
-                  onSelectHistory={source=>perform(async()=>{setData(await selectCognitiveHistory(id,source));go(null);})} onChoose={choice=>choice==="task" ? onTasks(id) : go(`cognition_${choice}`)}/>}
+                  onSelectHistory={source=>perform(async()=>{setData(await selectCognitiveHistory(id,source));go(null);setStartRequested(true);})} onChoose={choice=>choice==="task" ? onTasks(id) : go(`cognition_${choice}`)}/>}
           </div>
           {error && <p className="amfn-error" role="alert">{error}</p>}
           {id && !data?.job && <details className="amfn-abandon">

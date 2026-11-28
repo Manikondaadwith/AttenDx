@@ -1,3 +1,4 @@
+import { pilotAssessmentUrl } from "../services/pilotAssessmentUrl.js";
 import Model3Results from "./Model3Results.jsx";
 import { downloadVerifiedCognitivePdf } from "../services/participantRepository.js";
 import { useEffect, useMemo, useState } from "react";
@@ -9,7 +10,7 @@ import { getAnalysisJob, getAnalysisReport } from "../services/participantReposi
 
 export async function downloadSavedReport(item) {
   const reportId = item.report_id || item.id;
-  const response = await fetch(`/api/reports/${encodeURIComponent(reportId)}/pdf`, {
+  const response = await fetch(pilotAssessmentUrl(`/api/reports/${encodeURIComponent(reportId)}/pdf`), {
     headers: {Authorization: `Bearer ${localStorage.getItem("attendx-auth-token")}`},
   });
   if (!response.ok) throw new Error("Could not prepare this PDF.");

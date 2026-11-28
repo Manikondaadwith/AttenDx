@@ -39,9 +39,9 @@ export default defineConfig({
   plugins: [react(), localMRIPreview()],
   server: {
     port: 5173,
-    fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/AttenDx_Model3_Integration_Handoff*/**", "**/AttenDx_Model3_Integration_Handoff*.zip", "**/backend/**", "**/*.joblib"] },
+    fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/AttenDx_Model3_*/**", "**/AttenDx_Model3_*.zip", "**/AttenDx_Codex_Final_Handoff.md", "**/backend/**", "**/*.joblib"] },
     proxy: {
-      ...(sessionProxy && { "^/api/(auth|account|aria)([/?]|$)": sessionProxy }),
+      ...(sessionProxy && { "^/api/(auth|account|amoeba)([/?]|$)": sessionProxy }),
       "/api": process.env.ATTENDX_API_PROXY || "http://127.0.0.1:8002",
     }
   }

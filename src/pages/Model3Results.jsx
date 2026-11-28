@@ -28,8 +28,11 @@ function Influence({data}) {
 }
 
 export default function Model3Results({item,download,downloading,downloadError,preview=false,loader,onBack,downloadCognitive}) {
+  // ATTENDX_REVIEWER_DEMO_V1
   const report=item.report, id=item.report_id||item.id;
+  const experimental=report.experimental_demo===true;
   return <div className="m3-report">
+    {experimental&&<div className="m3-preview" role="status">Experimental demonstration · Browser task proxies are not standardized HBN/NIH scores. Not a validated prediction or paper performance result.</div>}
     {preview&&<div className="m3-preview" role="status">Development preview · Illustrative measurements and model output</div>}
     <header className="m3-page-head"><div><p className="m3-kicker">AttenDx research report</p><h1>Analysis results</h1><p>{item.assessment_id} · {new Date(item.created_at).toLocaleDateString()}</p></div>
       <button className="secondary-button" disabled={downloading} onClick={download}><Download size={16}/>{downloading?"Preparing…":preview?"Print preview PDF":"Download PDF"}</button></header>
@@ -37,10 +40,10 @@ export default function Model3Results({item,download,downloading,downloadError,p
     <nav className="m3-nav" aria-label="Report sections">{["Overview","EEG","MRI","Cognition"].map(name=><a key={name} href={`#m3-${name.toLowerCase()}`}>{name}</a>)}</nav>
     <section className="m3-section" id="m3-overview">
       <div className="m3-result">
-        <p className="m3-kicker">Combined classification</p><h2>{report.decision==="ADHD"?"ADHD pattern identified.":report.decision==="NoDX"?"ADHD pattern not identified.":"Classification unavailable."}</h2>
-        <div className="m3-scale" aria-label={`Calibrated model score ${fmt(report.score,3)}; threshold ${fmt(report.threshold,6)}`}><div/>
+        <p className="m3-kicker">{experimental?"Illustrative model output":"Combined classification"}</p><h2>{report.decision==="ADHD"?"ADHD pattern identified.":report.decision==="NoDX"?"ADHD pattern not identified.":"Classification unavailable."}</h2>
+        <div className="m3-scale" aria-label={`${experimental?"Illustrative":"Calibrated"} model score ${fmt(report.score,3)}; threshold ${fmt(report.threshold,6)}`}><div/>
           <i style={{left:`${100*report.score}%`}}/><b style={{left:`${100*report.threshold}%`}}/></div>
-        <div className="m3-scale-values"><span>Model score <strong>{fmt(report.score,3)}</strong></span><span>Decision threshold <strong>{fmt(report.threshold,6)}</strong></span></div>
+        <div className="m3-scale-values"><span>{experimental?"Illustrative score":"Model score"} <strong>{fmt(report.score,3)}</strong></span><span>Decision threshold <strong>{fmt(report.threshold,6)}</strong></span></div>
         <p className="m3-caption">Research use only. This result does not establish or rule out an ADHD diagnosis.</p>
       </div>
       {report.contributions&&<Influence data={report.contributions}/>}

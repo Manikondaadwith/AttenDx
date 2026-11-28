@@ -1,0 +1,141 @@
+import asyncio
+from contextlib import closing
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import httpx
+
+import amoeba
+import auth
+import main
+import participants
+
+
+class AmoebaTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.addCleanup(patch.stopall)
+        patch.object(auth, "DB_PATH", Path(directory.name) / "test.sqlite3").start()
+        patch.dict("os.environ", {"AUTH_TOKEN_SECRET": "amoeba-test-signing"}).start()
+        patch.object(amoeba, "provider", ("https://api.groq.com/openai/v1/chat/completions", "fixture", "fixture-model")).start()
+        patch.object(amoeba, "CONVERSATIONS", {}).start()
+        patch.object(amoeba, "REQUESTS", {}).start()
+        with closing(auth.db()) as connection, connection:
+            for owner in ("owner", "other"):
+                connection.execute("INSERT INTO users(email,name,participant_id,password_hash,created_at,user_id) VALUES (?,?,?,?,?,?)",
+                    (f"{owner}@example.invalid", f"Private {owner}", f"PT-{owner}", "", 1, owner))
+        self.owner = self.headers("owner")
+        self.other = self.headers("other")
+        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url="http://test")
+        self.addAsyncCleanup(self.client.aclose)
+
+    async def asyncTearDown(self):
+        for key in list(amoeba.CONVERSATIONS):
+            amoeba._discard(key)
+        await asyncio.sleep(0)
+
+    @staticmethod
+    def headers(owner):
+        token = auth.token_for(f"{owner}@example.invalid", owner, f"PT-{owner}")
+        return {"Authorization": "Bearer " + token}
+
+    async def test_context_is_owned_and_only_operational_flags_are_forwarded(self):
+        analysis = participants.create_workspace_analysis(participants.AnalysisCreate(analysis_type="multimodal"), self.owner["Authorization"])
+        identifier = analysis["session_id"]
+        response = await self.client.post("/api/amoeba/turn", headers=self.other,
+            json={"message": "Why did the upload fail?", "route": "Multimodal analysis", "analysis_id": identifier})
+        self.assertEqual(response.status_code, 404)
+        response = await self.client.post("/api/amoeba/turn", headers=self.owner,
+            json={"message": "Check owner@example.invalid", "route": "Overview"})
+        self.assertEqual(response.status_code, 422)
+        self.assertNotIn("owner@example.invalid", response.text)
+        prompts = []
+
+        async def generation(messages):
+            prompts.append(str(messages))
+            yield "Open the file checks.", "stop"
+
+        with patch.object(amoeba, "_provider_events", generation):
+            response = await self.client.post("/api/amoeba/turn", headers=self.owner,
+                json={"message": "Why did the upload fail?", "route": "Multimodal analysis", "analysis_id": identifier})
+            self.assertEqual(response.status_code, 202)
+            stream = await self.client.get("/api/amoeba/stream", headers=self.owner)
+            self.assertIn("Open the file checks.", stream.text)
+        self.assertIn("consent_status", prompts[0])
+        for private_value in (identifier, analysis["participant_id"], "owner@example.invalid", "Private owner"):
+            self.assertNotIn(private_value, prompts[0])
+
+    async def test_stops_preserve_partial_output_and_history_is_session_specific(self):
+        started = asyncio.Event()
+
+        async def generation(_):
+            yield "Partial α", None
+            started.set()
+            await asyncio.Event().wait()
+
+        with patch.object(amoeba, "_provider_events", generation):
+            response = await self.client.post("/api/amoeba/turn", headers=self.owner,
+                json={"message": "Explain EEG", "route": "Overview"})
+            self.assertEqual(response.status_code, 202)
+            await asyncio.wait_for(started.wait(), 2)
+            response = await self.client.post("/api/amoeba/stop", headers=self.owner)
+            self.assertEqual(response.status_code, 204)
+        same = await self.client.get("/api/amoeba", headers=self.owner)
+        self.assertEqual(same.json()["turns"][-1]["answer"], "Partial α")
+        self.assertEqual(same.json()["turns"][-1]["status"], "stopped")
+        for headers in (self.headers("owner"), self.other):
+            self.assertEqual((await self.client.get("/api/amoeba", headers=headers)).json()["turns"], [])
+        key,_ = amoeba.identity(self.owner["Authorization"])
+        self.assertIn(key, amoeba.CONVERSATIONS)
+        await self.client.post("/api/auth/signout", headers=self.owner)
+        await asyncio.sleep(0)
+        self.assertNotIn(key, amoeba.CONVERSATIONS)
+        self.assertEqual((await self.client.get("/api/amoeba", headers=self.owner)).status_code, 401)
+
+    async def test_draft_is_session_scoped_and_stale_writes_cannot_replace_it(self):
+        private_draft = "Unsent text ñ"
+        path = "/api/amoeba/draft"
+        self.assertEqual((await self.client.put(path, json={"text": private_draft, "version": 9})).status_code, 401)
+        for text, version in ((private_draft, 9), ("Stale write", 8)):
+            response = await self.client.put(path, headers=self.owner, json={"text": text, "version": version})
+            self.assertEqual(response.status_code, 204)
+        response = await self.client.get("/api/amoeba", headers=self.owner)
+        self.assertEqual(response.json(), {"turns": [], "draft": private_draft, "draftVersion": 9})
+        for headers in (self.headers("owner"), self.other):
+            self.assertEqual((await self.client.get("/api/amoeba", headers=headers)).json()["draft"], "")
+        messages = []
+
+        async def generation(prompt):
+            messages.extend(prompt)
+            yield "An answer.", "stop"
+
+        with patch.object(amoeba, "_provider_events", generation):
+            response = await self.client.post("/api/amoeba/turn", headers=self.owner,
+                json={"message": "Hi", "route": "Overview"})
+            self.assertEqual(response.status_code, 202)
+            await self.client.get("/api/amoeba/stream", headers=self.owner)
+        self.assertNotIn(private_draft, str(messages))
+        await self.client.post("/api/auth/signout", headers=self.owner)
+        await asyncio.sleep(0)
+        sid = auth._session_claims(auth._bearer(self.owner["Authorization"]))["sid"]
+        self.assertNotIn(("owner", sid), amoeba.CONVERSATIONS)
+        self.assertEqual((await self.client.put(path, headers=self.owner, json={"text": "late", "version": 10})).status_code, 401)
+
+    async def test_length_limit_appends_bounded_continuation(self):
+        prompts = []
+
+        async def generation(messages):
+            prompts.append(messages)
+            yield (("first " if len(prompts) == 1 else "second"), "length")
+
+        with patch.object(amoeba, "_provider_events", generation):
+            await self.client.post("/api/amoeba/turn", headers=self.owner, json={"message":"Explain fusion.", "route":"Overview"})
+            await self.client.get("/api/amoeba/stream", headers=self.owner)
+        self.assertEqual(len(prompts), 2)
+        self.assertEqual(prompts[1][-2]["content"], "first ")
+        response = await self.client.get("/api/amoeba", headers=self.owner)
+        self.assertEqual(response.json()["turns"][0]["answer"], "first second")
+        self.assertEqual(response.json()["turns"][0]["status"], "incomplete")

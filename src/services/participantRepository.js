@@ -1,9 +1,22 @@
+import { pilotAssessmentUrl } from "./pilotAssessmentUrl.js";
+import { usesVercelGateway } from "./apiUrl.js";
+
+// Share identical in-flight reads within the current authenticated session.
+const reads = new Map();
+function sharedRead(path) {
+  const token = localStorage.getItem("attendx-auth-token");
+  const key = JSON.stringify([token, path]);
+  if (!reads.has(key)) {
+    reads.set(key, request(path, { signal: AbortSignal.timeout(20000) }).finally(() => reads.delete(key)));
+  }
+  return reads.get(key);
+}
 async function request(path, options = {}) {
   const token = localStorage.getItem("attendx-auth-token");
   const headers = new Headers(options.headers || {});
   if (token) headers.set("Authorization", `Bearer ${token}`);
   if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
-  const response = await fetch(path, { ...options, headers });
+  const response = await fetch(pilotAssessmentUrl(path), { ...options, headers });
   const text = await response.text();
   let data = {};
   try { data = text ? JSON.parse(text) : {}; } catch {
@@ -23,9 +36,9 @@ export const createAssessmentSession = (participantId) => request("/api/assessme
 export const recordConsent = (sessionId, consent) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}/consent`, { method: "POST", body: JSON.stringify(consent) });
 export const getAssessmentSession = (sessionId) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}`);
 export const getAnalysisReadiness = (sessionId) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}/readiness`);
-export const listClassificationReports = () => request("/api/reports");
+export const listClassificationReports = () => sharedRead("/api/reports");
 export const requestSessionReport = (sessionId) => request(`/api/preview-sessions/${encodeURIComponent(sessionId)}`, { method: "POST" });
-export const getAnalysisJob = (jobId) => request(`/api/analysis-jobs/${encodeURIComponent(jobId)}`);
+export const getAnalysisJob = (jobId) => sharedRead(`/api/analysis-jobs/${encodeURIComponent(jobId)}`);
 export const getOnboarding = () => request("/api/onboarding");
 export const getAnalysisReport = (reportId) => request(`/api/reports/${encodeURIComponent(reportId)}`);
 
@@ -46,7 +59,7 @@ export const createWorkspaceAnalysis = (analysisType, cognitiveAcknowledged = fa
 });
 
 export async function getCognitivePdf(id) {
-  const response = await fetch(`/api/assessment-sessions/${encodeURIComponent(id)}/cognitive-pdf`, {
+  const response = await fetch(pilotAssessmentUrl(`/api/assessment-sessions/${encodeURIComponent(id)}/cognitive-pdf`), {
     headers: {Authorization: `Bearer ${localStorage.getItem("attendx-auth-token")}`},
   });
   if (!response.ok) throw new Error("Could not download the cognitive report.");
@@ -91,6 +104,7 @@ export const updateFocusCheckpoint = (id, body, keepalive=false) => request(`${c
 export const discardFocusCheckpoint = (id, revision) => request(`${checkpointPath}/${id}?revision=${revision}`, {method:"DELETE"});
 
 export function verifyCognitivePdf(id, file) {
+  if (usesVercelGateway) return Promise.reject(new Error("Scientific source PDF uploads are unavailable in the cloud research demo."));
   const body = new FormData();
   body.append("file", file);
   return request(multimodalPath(id)+"/cognitive-report", { method:"POST", body });
@@ -101,7 +115,7 @@ export const selectCognitiveHistory = (id, source) =>
 
 export async function downloadVerifiedCognitivePdf(id, source) {
   const url = multimodalPath(id)+"/cognitive-history/"+encodeURIComponent(source)+"/pdf";
-  const response = await fetch(url,{headers:{Authorization:`Bearer ${localStorage.getItem("attendx-auth-token")}`}});
+  const response = await fetch(pilotAssessmentUrl(url),{headers:{Authorization:`Bearer ${localStorage.getItem("attendx-auth-token")}`}});
   if (!response.ok) throw new Error("The verified cognitive PDF is unavailable.");
   return downloadCognitiveReport(id, await response.blob());
 }

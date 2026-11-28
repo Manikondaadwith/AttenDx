@@ -1,24 +1,26 @@
-import { ariaSessionKey, clearAriaWindow } from "./services/ariaWindow.js";
+import { pilotAuthUrl } from "./services/pilotAuthUrl.js";
+import { amoebaSessionKey, clearAmoebaWindow } from "./services/amoebaWindow.js";
 import { clearSignupDraft } from "./services/signupDraft.js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Layers, X } from "lucide-react";
 import AccountSettings from "./components/AccountSettings.jsx";
 import Login from "./pages/Login.jsx";
-import Multimodal from "./pages/Multimodal.jsx";
 import { reportHref } from "./pages/multimodalState.js";
 import { useMultimodalJobs } from "./services/useMultimodalJobs.js";
 import Overview, { StartButton, WorkspaceLoading, cognitiveHistory } from "./pages/Overview.jsx";
-import Reports from "./pages/Reports.jsx";
-import AttenDxFocus from "./pages/AttenDxFocus.jsx";
-import Analysis from "./pages/Analysis.jsx";
 import { WorkspaceSidebar, WorkspaceTopbar } from "./components/WorkspaceNavigation.jsx";
-import WorkspaceAria from "./components/WorkspaceAria.jsx";
 import ConsentForm from "./components/ConsentForm.jsx";
 import WorkspaceSetup from "./components/WorkspaceSetup.jsx";
-import EvidenceBrief from "./pages/EvidenceBrief.jsx";
 import Help from "./pages/Help.jsx";
 import { createWorkspaceAnalysis, getAnalysisJob, getAssessmentSession, getOnboarding, listClassificationReports, loadResearchWorkspace, recordConsent } from "./services/participantRepository.js";
 import "./pages/workspace.css";
+
+const Multimodal = lazy(() => import("./pages/Multimodal.jsx"));
+const AttenDxFocus = lazy(() => import("./pages/AttenDxFocus.jsx"));
+const Analysis = lazy(() => import("./pages/Analysis.jsx"));
+const Reports = lazy(() => import("./pages/Reports.jsx"));
+const WorkspaceAmoeba = lazy(() => import("./components/WorkspaceAmoeba.jsx"));
+const EvidenceBrief = lazy(() => import("./pages/EvidenceBrief.jsx"));
 
 const routes = {
   multimodal: "Multimodal analysis", cognitive: "Cognitive assessment", history: "Analysis History",
@@ -37,7 +39,9 @@ function targetFromUrl() {
 }
 
 function SignedIn({account, onSignOut}) {
+  // ATTENDX_AUTO_ANALYSIS_V1
   const [target, setTarget] = useState(targetFromUrl);
+  const [autoAnalysisRequest, setAutoAnalysisRequest] = useState(null);
   const {page,id} = target;
   const [workspace, setWorkspace] = useState(null);
   const [entry, setEntry] = useState(null);
@@ -110,7 +114,7 @@ function SignedIn({account, onSignOut}) {
       setReportError(reason.message);
     }
   },[]);
-  const multimodalJobs = useMultimodalJobs(ariaSessionKey(account.token), workspace?.sessions, refreshReports,
+  const multimodalJobs = useMultimodalJobs(amoebaSessionKey(account.token), workspace?.sessions, refreshReports,
     page==="Multimodal analysis" ? id : null);
   useEffect(()=>{
     if(page!=="Analysis History" || !workspace) return;
@@ -119,7 +123,9 @@ function SignedIn({account, onSignOut}) {
   const historyHasPendingMail = workspace?.reports.some(report => ["pending", "sending"].includes(report.email_status));
   useEffect(() => {
     if (page !== "Analysis History" || !historyHasPendingMail) return;
-    const timer = window.setInterval(() => refreshReports(), 3500);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refreshReports();
+    }, 5000);
     return () => window.clearInterval(timer);
   }, [page, historyHasPendingMail, refreshReports]);
   useEffect(()=>{
@@ -230,7 +236,7 @@ function SignedIn({account, onSignOut}) {
   const pages={
     "Account settings":<AccountSettings user={user} onUpdated={setEntry} onDeleted={onSignOut} onClose={()=>navigate("Overview")}/>,
     Overview:<Overview name={user.name} sessions={workspace.sessions} reports={workspace.reports} start={start} busy={busy} onHistory={()=>navigate("Analysis History")} openReport={openReport} openCognitive={openCognitive}/>,
-    "Multimodal analysis":<Multimodal key={id || "new"} id={id} job={multimodalJobs.jobs[id]} jobError={multimodalJobs.errors[id]}
+    "Multimodal analysis":<Multimodal key={id || "new"} id={id} autoStartRequest={autoAnalysisRequest?.id===id ? autoAnalysisRequest : null} onAutoStartHandled={()=>setAutoAnalysisRequest(null)} job={multimodalJobs.jobs[id]} jobError={multimodalJobs.errors[id]}
       onCreate={()=>createAnalysis("multimodal")} onActivate={sessionId=>navigate("Multimodal analysis",sessionId,true)}
       onSessionChanged={refreshSession} onTasks={sessionId=>navigate("Multimodal tasks",sessionId)}
       onHistory={()=>navigate("Analysis History")} onStartNew={()=>start("multimodal")} onJob={multimodalJobs.watch}/>,
@@ -253,10 +259,10 @@ function SignedIn({account, onSignOut}) {
     setCollapsed(!collapsed);localStorage.setItem("attendx-sidebar-collapsed",String(!collapsed));
   };
   const notice = !focusMode && multimodalJobs.notices.find(job => page!=="Multimodal analysis" || id!==job.session_id);
-  return <div className={`attendx-workspace ${focusMode?"ad-focus-mode":""} ${collapsed?"ad-side-collapsed":""}`}>
+  return <div className={`attendx-workspace ${focusMode?"ad-focus-mode":""} ${collapsed?"attendx-nav-collapsed":""}`}>
     {!focusMode && <WorkspaceSidebar page={navPage} go={chooseWorkspacePage} open={menu} collapsed={collapsed}/>}
-    {!focusMode && menu && <button className="ad-drawer-backdrop" aria-label="Close main menu" onClick={()=>setMenu(false)}/>}
-    <main className="ad-work-main" data-workspace-tour={page==="Overview" && entry.tour_requested ? "requested" : undefined}>
+    {!focusMode && menu && <button className="attendx-nav-backdrop" aria-label="Close main menu" onClick={()=>setMenu(false)}/>}
+    <main className="attendx-workspace-main" data-workspace-tour={page==="Overview" && entry.tour_requested ? "requested" : undefined}>
       {!focusMode && <WorkspaceTopbar page={isTaskPage ? "Cognitive assessment" : page} name={user.name} toggle={toggleMenu} expanded={mobile?menu:!collapsed}
         onSettings={()=>navigate("Account settings")} onSignOut={onSignOut}/>}
       <div className="ad-work-content" ref={contentArea}>
@@ -265,11 +271,15 @@ function SignedIn({account, onSignOut}) {
       </div>}
       {error && <div role="alert" className="workspace-error">{error}<button className="text-button" onClick={()=>setError("")}>Dismiss</button></div>}
       {busy && !focusMode && <p className="ad-work-status" role="status">Working…</p>}
-      {isTaskPage ? (hasConsent && (page==="Multimodal tasks" ? canRunLinkedTask : active.analysis_type!=="multimodal")
+      <Suspense fallback={<WorkspaceLoading/>}>{isTaskPage ? (hasConsent && (page==="Multimodal tasks" ? canRunLinkedTask : active.analysis_type!=="multimodal")
         ? <AttenDxFocus key={id} parent={active} linked={page==="Multimodal tasks"}
             onCreate={()=>createAnalysis("cognitive",true)} onActivityChange={setTaskActive} onSaved={refreshSession}
-            onDone={()=>navigate(page==="Multimodal tasks"?"Multimodal analysis":"Cognitive assessment",page==="Multimodal tasks"?id:null)}/>
-        : missing) : pages[page] || pages.Overview}
+            onDone={result=>{
+              if (page==="Multimodal tasks" && result?.autoStart===true) setAutoAnalysisRequest({id});
+              else setAutoAnalysisRequest(null);
+              navigate(page==="Multimodal tasks"?"Multimodal analysis":"Cognitive assessment",page==="Multimodal tasks"?id:null);
+            }}/>
+        : missing) : pages[page] || pages.Overview}</Suspense>
       </div>
     </main>
     {notice && <aside className="amfn-notification" role="status">
@@ -278,7 +288,7 @@ function SignedIn({account, onSignOut}) {
           onClick={()=>multimodalJobs.dismiss(notice.job_id)}>View report <ArrowUpRight size={14} aria-hidden="true"/></a></div>
       <button type="button" aria-label="Dismiss report notification" onClick={()=>multimodalJobs.dismiss(notice.job_id)}><X size={16} aria-hidden="true"/></button>
     </aside>}
-    <WorkspaceAria hidden={focusMode} route={page} analysisId={id} token={account.token} sessionKey={ariaSessionKey(account.token)}/>
+    <Suspense fallback={null}><WorkspaceAmoeba hidden={focusMode} route={page} analysisId={id} token={account.token} sessionKey={amoebaSessionKey(account.token)}/></Suspense>
   </div>;
 }
 
@@ -310,10 +320,10 @@ export default function App() {
       setAuthError("");setAuthLoading(true);
       try{
         const token=localStorage.getItem("attendx-auth-token");
-        if(!token){clearAriaWindow();return;}
-        const response=await fetch("/api/auth/session",{headers:{Authorization:`Bearer ${token}`}});
+        if(!token){clearAmoebaWindow();return;}
+        const response=await fetch(pilotAuthUrl("/api/auth/session"),{headers:{Authorization:`Bearer ${token}`}});
         if(!active)return;
-        if(response.status===401){localStorage.removeItem("attendx-auth-token");clearAriaWindow();return;}
+        if(response.status===401){localStorage.removeItem("attendx-auth-token");clearAmoebaWindow();return;}
         if(!response.ok)throw Error();
         const account=await response.json();
         if(active){clearSignupDraft();localStorage.setItem("attendx-auth-token",account.token);setUser(account);}
@@ -324,24 +334,32 @@ export default function App() {
   },[attempt]);
   function clearSession(){
     clearSignupDraft();
-    clearAriaWindow();
+    clearAmoebaWindow();
     localStorage.removeItem("attendx-auth-token");setAuthError("");setUser(null);setBrief(false);
     window.history.replaceState({},"",window.location.pathname);
   }
   useEffect(() => {
     if (!user?.token) return;
     const token = user.token;
+    let lastCheck = Date.now();
+    let checking = false;
     async function checkSession() {
+      if (document.hidden || checking || Date.now() - lastCheck < 15000) return;
+      checking = true;
+      lastCheck = Date.now();
       try {
-        const response = await fetch("/api/auth/session", {headers:{Authorization:`Bearer ${token}`}});
+        const response = await fetch(pilotAuthUrl("/api/auth/session"), {
+          headers:{Authorization:`Bearer ${token}`}, signal: AbortSignal.timeout(15000),
+        });
         if (response.status === 401 && localStorage.getItem("attendx-auth-token") === token) clearSession();
       } catch { /* Protected APIs still enforce access when the server reconnects. */ }
+      finally { checking = false; }
     }
     function syncSession(event) {
       if (event.key !== "attendx-auth-token") return;
       if (!event.newValue) clearSession();
-      else if (ariaSessionKey(event.newValue) !== ariaSessionKey(token)) {
-        clearAriaWindow();
+      else if (amoebaSessionKey(event.newValue) !== amoebaSessionKey(token)) {
+        clearAmoebaWindow();
         setUser(null);
         setAuthLoading(true);
         setAttempt(current => current + 1);
@@ -361,11 +379,11 @@ export default function App() {
   function signOut(){
     const token = localStorage.getItem("attendx-auth-token");
     clearSession();
-    if (token) fetch("/api/auth/signout", {method:"POST", headers:{Authorization:`Bearer ${token}`}, keepalive:true}).catch(() => {});
+    if (token) fetch(pilotAuthUrl("/api/auth/signout"), {method:"POST", headers:{Authorization:`Bearer ${token}`}, keepalive:true}).catch(() => {});
   }
-  if(brief && !user) return <EvidenceBrief onBack={()=>openBrief(false)}/>;
+  if(brief && !user) return <Suspense fallback={<WorkspaceLoading/>}><EvidenceBrief onBack={()=>openBrief(false)}/></Suspense>;
   if(authLoading)return <main className="session-checking" role="status">Restoring your account…</main>;
   if(authError)return <main className="session-checking"><p role="alert">{authError}</p><button className="primary-button" onClick={()=>setAttempt(n=>n+1)}>Retry</button><button className="text-button" onClick={signOut}>Sign in instead</button></main>;
-  if(user)return <SignedIn key={ariaSessionKey(user.token) || user.userId} account={user} onSignOut={signOut}/>;
-  return <Login onResearch={()=>openBrief(true)} onLogin={account=>{clearAriaWindow();localStorage.setItem("attendx-auth-token",account.token);setUser(account);}}/>;
+  if(user)return <SignedIn key={amoebaSessionKey(user.token) || user.userId} account={user} onSignOut={signOut}/>;
+  return <Login onResearch={()=>openBrief(true)} onLogin={account=>{clearAmoebaWindow();localStorage.setItem("attendx-auth-token",account.token);setUser(account);}}/>;
 }

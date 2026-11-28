@@ -50,6 +50,7 @@ function Dialog({ children, className="", label, onDismiss }) {
 const nice=(value,unit)=>Number.isFinite(value)?`${Math.round(value)}${unit}`:"Unavailable";
 const ratio=value=>Number.isFinite(value)?nice(value*100,"%"):"Unavailable";
 
+// ATTENDX_AUTO_ANALYSIS_V1
 function Results({ data, pdf, linked, saving, error, onRetry, onDownload, onDone, onDiscard }) {
   const totals=data.saat?.totals;
   const metrics=[
@@ -57,7 +58,7 @@ function Results({ data, pdf, linked, saving, error, onRetry, onDownload, onDone
     ["Flanker accuracy",ratio(data.flanker?.attendx_flanker_accuracy_overall)],
     ["Card Sort accuracy",ratio(data.card_sort?.attendx_dccs_accuracy_overall)],
   ];
-  return <Dialog label="Assessment results" className="focus-results" onDismiss={onDone}>
+  return <Dialog label="Assessment results" className="focus-results" onDismiss={()=>onDone(false)}>
     <StimulusArt report/>
     <p className="focus-kicker">Assessment complete</p><h2>Your performance.</h2>
     <p>A snapshot of your cognitive assessment.</p>
@@ -67,7 +68,7 @@ function Results({ data, pdf, linked, saving, error, onRetry, onDownload, onDone
     {error && <p role="alert">{error} <button className="focus-link" onClick={onRetry}>Retry</button></p>}
     <div className="focus-actions">
       <button className={linked?"focus-secondary":"focus-primary"} disabled={!pdf} onClick={onDownload}><Download size={16}/> Download PDF</button>
-      <button className={linked?"focus-primary":"focus-secondary"} disabled={saving || Boolean(onDiscard)} onClick={onDone}>{linked?"Continue to analysis":"Done"}{linked && <ArrowRight size={16}/>}</button>
+      <button className={linked?"focus-primary":"focus-secondary"} disabled={saving || Boolean(onDiscard)} onClick={()=>onDone(true)}>{linked?"Continue to analysis":"Done"}{linked && <ArrowRight size={16}/>}</button>
     </div>
     {onDiscard && <button className="focus-link focus-detail" onClick={onDiscard}>Continue later</button>}
   </Dialog>;
@@ -463,15 +464,15 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
     return ()=>{clear();cancel.current=null;document.removeEventListener("keydown",keydown);};
   },[phase,trialIndex,taskIndex]);
 
-  function done() {
+  function done(startAnalysis=false) {
     if(saving || record && !run.current?.saved) return;
-    leaveResults();
+    leaveResults(startAnalysis===true);
   }
-  function leaveResults() {
+  function leaveResults(startAnalysis=false) {
     run.current?.release?.();
     run.current=null;
     refreshDrafts();
-    if(linked || parent) onDone?.();
+    if(linked || parent) onDone?.({autoStart: linked && startAnalysis===true});
     else {setPhase("landing");setRecord(null);setError("");}
   }
   const pick=(value,event)=>input.current?.(value,event.type==="click" ? "keyboard_button" : event.pointerType || "pointer");

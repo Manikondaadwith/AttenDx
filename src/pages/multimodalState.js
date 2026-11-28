@@ -22,3 +22,10 @@ export function analysisVisual(job, ready) {
 export function reportHref(id) {
   return `?analysis-report=${encodeURIComponent(id)}`;
 }
+
+// ATTENDX_AUTO_ANALYSIS_V1
+export function autoAnalysisDecision({requested, loading, stage, data, id, job, busy}) {
+  if (!requested || loading || busy || stage || !data || data.session_id!==id) return "wait";
+  if (job || data.job || !data.can_begin || collectionStage(data)!=="ready") return "stop";
+  return "submit";
+}

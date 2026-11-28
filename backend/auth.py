@@ -632,7 +632,7 @@ def reset_password(request: PasswordReset):
         connection.execute("DELETE FROM auth_email_challenges WHERE email=?", (email,))
         updated_owner = connection.execute("SELECT user_id FROM users WHERE lower(trim(email))=?", (email,)).fetchone()
         connection.commit()
-        from aria import revoke
+        from amoeba import revoke
         if updated_owner:
             revoke(updated_owner["user_id"])
         return {"message": "Your password was reset. Sign in with your new password."}
@@ -695,7 +695,7 @@ def signout(authorization: str | None = Header(default=None)):
             connection.execute("DELETE FROM revoked_auth_sessions WHERE expires_at<=?", (int(time.time()),))
             connection.execute("INSERT OR IGNORE INTO revoked_auth_sessions VALUES (?,?)", (_token_hash(token), int(claims["expires"])))
             connection.commit()
-            from aria import revoke
+            from amoeba import revoke
             if claims.get("user_id") and claims.get("sid"):
                 revoke(claims["user_id"], claims["sid"])
         finally:

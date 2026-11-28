@@ -29,6 +29,10 @@ backend/**/uploads/
 **/participant*/
 AttenDx_Model3_Integration_Handoff/
 AttenDx_Model3_Integration_Handoff.zip
+/AttenDx_Model3_Deployment_Private/
+/AttenDx_Model3_Cloud_Probe_Private/
+/AttenDx_Codex_Final_Handoff.md
+/.vercel/
 node_modules/
 backend/.venv/
 .venv/

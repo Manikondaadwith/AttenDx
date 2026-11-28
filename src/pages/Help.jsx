@@ -9,11 +9,11 @@ const entries = [
   ["Cognitive assessment", "Can I complete the tasks before uploads are ready?", "Yes. Focus and Rule Shift measurements are saved to their Analysis ID independently of EEG and MRI. They do not create a classification report."],
   ["Analysis History", "Where can I find reports?", "Analysis history lists saved multimodal descriptive reports and completed cognitive assessments with PDFs."],
   ["Analysis", "Why is classification unavailable?", "No compatible trained multimodal model or inference implementation is configured. The application will not generate a classification until one is available."],
-  ["ARIA", "What can ARIA explain?", "The floating ARIA panel provides selected workspace guidance. Live AI chat is unavailable."],
+  ["Amoeba", "What can Amoeba explain?", "The floating Amoeba panel provides selected workspace guidance. Live AI chat is unavailable."],
   ["Data privacy and limitations", "Does AttenDx diagnose ADHD?", "No. AttenDx task outputs cannot diagnose ADHD and should not be used to guide medical care."],
   ["Data privacy and limitations", "Where are records saved?", "Participant, session, upload metadata, and behavioral task records are stored in the account database. Uploaded file validation and processing states reflect only confirmed service results."],
 ];
-const categories = ["All topics", "Getting started", "EEG and MRI uploads", "Cognitive assessment", "Analysis History", "Analysis", "ARIA", "Data privacy and limitations"];
+const categories = ["All topics", "Getting started", "EEG and MRI uploads", "Cognitive assessment", "Analysis History", "Analysis", "Amoeba", "Data privacy and limitations"];
 
 export default function Help() {
   const [query, setQuery] = useState("");

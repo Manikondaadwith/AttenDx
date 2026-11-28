@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {addRecordingFiles,recordingBundle,recordingSlots} from './recordingBundle.js';
+const file=(name,size=50)=>({name,size});
+const set=file('sub-1_task-RestingState_eeg.set'), tsv=file('sub-1_task-RestingState_channels.tsv'), fdt=file('sub-1_task-RestingState_eeg.fdt');
+const nii=file('sub-1_T1w.nii.gz'), json=file('sub-1_T1w.json');
+test('EEG separate selections accumulate and require metadata',()=>{let s=addRecordingFiles('eeg',{},[set]);assert.equal(recordingBundle('eeg',s).files,null);s=addRecordingFiles('eeg',s,[tsv]);assert.deepEqual(recordingBundle('eeg',s).files,[set,tsv]);s=addRecordingFiles('eeg',s,[fdt]);assert.deepEqual(recordingBundle('eeg',s).files,[set,tsv,fdt]);});
+test('bulk drop out of order returns primary first',()=>assert.deepEqual(recordingBundle('eeg',addRecordingFiles('eeg',{},[fdt,tsv,set])).files,[set,tsv,fdt]));
+test('mismatched sidecars block upload',()=>{assert.equal(recordingBundle('eeg',{primary:set,metadata:file('sub-2_channels.tsv')}).files,null);assert.equal(recordingBundle('eeg',{primary:set,metadata:tsv,fdt:file('bad.fdt')}).files,null);});
+test('replacement preserves other fields, removal blocks incomplete bundle',()=>{const s=addRecordingFiles('eeg',{primary:set,metadata:tsv},[file('sub-2_eeg.set')]);assert.equal(s.metadata,tsv);assert.equal(recordingBundle('eeg',s).files,null);delete s.metadata;assert.equal(recordingBundle('eeg',s).files,null);});
+test('MRI separate metadata-first selections',()=>{let s=addRecordingFiles('mri',{},[json]);assert.equal(recordingBundle('mri',s).files,null);s=addRecordingFiles('mri',s,[nii]);assert.deepEqual(recordingBundle('mri',s).files,[nii,json]);assert.deepEqual(recordingBundle('mri',{primary:file('sub-1_T1w.nii'),metadata:json}).files,[file('sub-1_T1w.nii'),json]);});
+test('reject duplicate, wrong slot, unsupported files, empty and oversized',()=>{for(const files of [[set,set],[file('foo.edf')],[file('foo_events.tsv')],[file('bad name.set')],[file('foo.set',0)],[file('foo.set',200*1024**2+1)],[file('foo_channels.tsv',1024**2+1)]])assert.throws(()=>addRecordingFiles('eeg',{},files));assert.throws(()=>addRecordingFiles('eeg',{},[tsv],'primary'));});
+test('slots match backend requirements',()=>{assert.deepEqual(recordingSlots('eeg').map(s=>s.required),[true,true,false]);assert.deepEqual(recordingSlots('mri').map(s=>s.required),[true,true]);});

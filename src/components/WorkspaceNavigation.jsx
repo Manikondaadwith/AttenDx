@@ -8,15 +8,15 @@ const groups = [
 export const pageLabel = page => ({ "Analysis History": "Analysis history", "Research Brief": "Research brief", "Analysis": "Analysis report", "Analysis progress": "Report preparation", "Consent": "Assessment information and consent", "Tasks": "Cognitive assessment" })[page] || page;
 
 export function WorkspaceSidebar({ page, go, open, collapsed }) {
-  return <aside id="main-menu" className={`ad-side ${open ? "ad-side-open" : ""}`}>
-    <button type="button" className="ad-side-brand" onClick={()=>go("Overview")} aria-label="AttenDx Overview" title={collapsed ? "AttenDx Overview" : undefined}>
+  return <aside id="attendx-main-menu" className={`attendx-nav ${open ? "attendx-nav-open" : ""}`}>
+    <button type="button" className="attendx-nav-brand" onClick={()=>go("Overview")} aria-label="AttenDx Overview" title={collapsed ? "AttenDx Overview" : undefined}>
       <img src="/assets/attendx-logo-symbol.png" alt=""/><span>AttenDx</span>
     </button>
     {groups.map(([label, items])=><nav key={label} aria-label={label}><p>{label}</p>{items.map(([key, Icon])=>
       <button type="button" key={key} aria-current={page===key ? "page" : undefined} aria-label={pageLabel(key)}
         title={collapsed ? pageLabel(key) : undefined} onClick={()=>go(key)}><Icon size={18} aria-hidden="true"/><span>{pageLabel(key)}</span></button>
     )}</nav>)}
-    <p className="ad-side-footer">Research use only</p>
+    <p className="attendx-nav-footer">Research use only</p>
   </aside>;
 }
 
@@ -38,7 +38,7 @@ export function WorkspaceTopbar({ page, name, toggle, expanded, onSettings, onSi
     return ()=>{document.removeEventListener("pointerdown",close); document.removeEventListener("keydown",escape);document.removeEventListener("focusin",focusOutside);};
   },[open]);
   return <header className="ad-topbar">
-    <button className="ad-menu-toggle" type="button" onClick={toggle} aria-label="Toggle navigation" aria-controls="main-menu" aria-expanded={expanded}>{expanded ? <PanelLeftClose size={19}/> : <Menu size={19}/>}</button>
+    <button className="ad-menu-toggle" type="button" onClick={toggle} aria-label="Toggle navigation" aria-controls="attendx-main-menu" aria-expanded={expanded}>{expanded ? <PanelLeftClose size={19}/> : <Menu size={19}/>}</button>
     <p>{pageLabel(page)}</p>
     <div className="ad-account" ref={account}>
       <button ref={trigger} type="button" className="ad-account-trigger" aria-label="Account menu" aria-expanded={open} aria-controls="workspace-account-popover" onClick={()=>setOpen(value=>!value)}><span className="ad-account-avatar">{initials}</span><ChevronDown size={15}/></button>

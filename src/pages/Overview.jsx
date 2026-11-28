@@ -26,8 +26,8 @@ export function StartButton({ children, onClick, tone = "teal", disabled }) {
 
 export function WorkspaceLoading() {
   return <main className="attendx-workspace ad-work-loading" role="status" aria-label="Loading workspace" aria-busy="true">
-    <div className="ad-side ad-skeleton-side" aria-hidden="true"><i/><i/><i/><i/></div>
-    <div className="ad-work-main" aria-hidden="true">
+    <div className="attendx-nav ad-skeleton-side" aria-hidden="true"><i/><i/><i/><i/></div>
+    <div className="attendx-workspace-main" aria-hidden="true">
       <div className="ad-topbar"><i/><i/></div>
       <div className="ad-overview">
         <div className="ad-overview-welcome"><i/><i/><i/></div>

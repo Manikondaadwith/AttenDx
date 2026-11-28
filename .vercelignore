@@ -1,0 +1,12 @@
+.git/
+.vercel/
+node_modules/
+dist/
+backend/
+.env*
+*.sqlite*
+*.joblib
+*.zip
+AttenDx_Model3_*/
+AttenDx_Codex_Final_Handoff.md
+ATTENDX_FINAL_STATUS.md
