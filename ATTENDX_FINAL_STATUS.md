@@ -2,6 +2,17 @@
 
 Production is at [atten-dx.vercel.app](https://atten-dx.vercel.app/). The browser workflow uses experimental proxies for the model’s HBN and NIH behavioral inputs. The original source path remains available separately through its existing deployment routes.
 
+## 29 November 2026 production assessment verified
+
+- The owner confirmed authorization for the saved recordings. Changed the saved assessment’s delivery preference to PDF attachment under that authorization and retried through the authenticated production gateway. The API returned 202 and reused the existing job ID. The job progressed through EEG preprocessing, MRI preprocessing and report generation, then completed. Existing recordings and completed cognitive tasks were reused.
+- The persisted result uses eight members of the frozen Model 3 and has 37 EEG features. Production labels this assessment an experimental browser-proxy result. Authenticated Analysis History returned one copy of the report.
+- Opened the report page in the existing Brave Beta session. Verified the EEG, MRI and cognitive sections and the experimental label. The authenticated visualization endpoints returned 129 EEG sensor locations, a real MRI slice, the aligned 113 × 137 × 113 grid and available tissue data.
+- Verified the authenticated PDF response and clicked **Download PDF** in Brave. The saved file is a two-page, 72,794-byte PDF 1.4 document. It was moved out of the source tree into private local storage.
+- The production job reported email status `sent`. The authorized Gmail inbox contained one matching report message with the same report link and a 72,794-byte `application/pdf` attachment named `AttenDx-report.pdf`.
+- The verified workflow used the existing Vercel deployment `dpl_411NQjDux7ipaamNRk2cLdYar5Ab` and private Space source revision `8503aebcf7d5cc9b11df65b78f51756fac5dfb52`. This pass required no application changes or redeployment. No paid resources or infrastructure changes were made.
+
+The entries below preserve the earlier diagnostic and deployment history. The production verification above supersedes the earlier pending items for this assessment.
+
 ## 29 November 2026 worker credential repaired
 
 - Connected Playwright MCP in extension mode to the running Brave Beta profile. The existing authenticated Hugging Face and AttenDx tabs were accessible. Created a dedicated fine-grained token with read access to the single private Space and installed it as `ATTENDX_HF_WORKER_TOKEN`. Confirmed secret activation with the private worker diagnostic. Identity and Gradio configuration returned 200, a deliberately malformed MRI request reached schema validation and returned 422, and the CPU queue POST and SSE stream both returned 200 and completed. No unrelated secrets changed.
