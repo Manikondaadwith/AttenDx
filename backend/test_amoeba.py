@@ -10,6 +10,7 @@ import httpx
 import amoeba
 import auth
 import main
+import multimodal
 import participants
 
 
@@ -52,6 +53,27 @@ class AmoebaTests(unittest.IsolatedAsyncioTestCase):
             json={"message": "Check owner@example.invalid", "route": "Overview"})
         self.assertEqual(response.status_code, 422)
         self.assertNotIn("owner@example.invalid", response.text)
+        job_id = "private-fixture-job"
+        multimodal.save_details(identifier, multimodal.Details(subject="self", age=21, sex_male=0,
+            use="new", adult_permission=True), self.owner["Authorization"])
+        with closing(auth.db()) as connection, connection:
+            connection.execute("""INSERT INTO report_jobs
+                (job_id,session_id,owner_user_id,fingerprint,inputs_json,created_at,status,phase,error)
+                VALUES (?,?,?,'fixture','{}','2026-11-29','running','preprocessing_mri','private diagnostic')""",
+                (job_id, identifier, "owner"))
+            run = ("private-run", "owner", analysis["participant_id"], identifier)
+            connection.execute("""INSERT INTO analysis_runs
+                (run_id,owner_user_id,participant_id,session_id,status,started_at)
+                VALUES (?,?,?,?,'completed','2026-11-29')""", run)
+            connection.execute("""INSERT INTO classification_reports
+                (report_id,run_id,owner_user_id,participant_id,session_id,model_version,created_at,report_json)
+                VALUES ('private-report',?,?,?,?,'AMFN-Model-3','2026-11-29','{}')""", run)
+        _, report_context = amoeba.workspace_context("owner", "Analysis", "private-report")
+        self.assertEqual(report_context, {"page": "Analysis", "report_available": True, "classification_available": True})
+        for route, foreign_id in (("Analysis progress", job_id), ("Analysis", "private-report")):
+            denied = await self.client.post("/api/amoeba/turn", headers=self.other,
+                json={"message": "Show progress", "route": route, "analysis_id": foreign_id})
+            self.assertEqual(denied.status_code, 404)
         prompts = []
 
         async def generation(messages):
@@ -65,7 +87,10 @@ class AmoebaTests(unittest.IsolatedAsyncioTestCase):
             stream = await self.client.get("/api/amoeba/stream", headers=self.owner)
             self.assertIn("Open the file checks.", stream.text)
         self.assertIn("consent_status", prompts[0])
-        for private_value in (identifier, analysis["participant_id"], "owner@example.invalid", "Private owner"):
+        self.assertIn("preprocessing_mri", prompts[0])
+        self.assertIn("cognitive_tasks_saved", prompts[0])
+        for private_value in (identifier, analysis["participant_id"], job_id, "private diagnostic",
+                              "owner@example.invalid", "Private owner"):
             self.assertNotIn(private_value, prompts[0])
 
     async def test_stops_preserve_partial_output_and_history_is_session_specific(self):

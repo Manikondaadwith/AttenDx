@@ -6,6 +6,8 @@ import re
 
 from fastapi import HTTPException
 from auth import db
+from report_jobs import VERSION
+from scientific_worker import PHASES
 
 ROUTES = {
     "Overview", "Multimodal analysis", "Cognitive assessment", "Consent", "Tasks", "Multimodal tasks",
@@ -13,6 +15,7 @@ ROUTES = {
 }
 ANALYSIS_ROUTES = {"Multimodal analysis", "Consent", "Tasks", "Multimodal tasks"}
 FILE_STATES = {"passed", "received", "review_required", "failed"}
+JOB_STATES = {"queued", "running", "completed", "failed"}
 METRICS = {
     "AUC": "ROC-AUC", "PR_AUC": "average precision", "ACC": "accuracy", "BA": "balanced accuracy",
     "SENS": "sensitivity", "SPEC": "specificity", "PRECISION": "precision", "F1": "ADHD F1",
@@ -36,14 +39,18 @@ If a file check failed and no exact reason is available, say so and direct the u
 validation details. Do not infer a reason from the status.
 
 AttenDx is a research prototype. Overview starts a consent-gated multimodal analysis or standalone
-cognitive assessment and generates an Analysis ID. Multimodal intake accepts resting-state EEG
-(EDF, BDF, SET or MAT) and T1 MRI (NIfTI .nii or .nii.gz), up to 200 MB per file.
-Format or structure checks do not establish scientific QC or model compatibility. Available
-previews show file-derived samples or voxel planes. Focus and Rule Shift are exploratory browser tasks,
-not HBN SAAT or standardized NIH Toolbox equivalents. Task results can be saved and exported as a
-descriptive PDF. Analysis history has descriptive multimodal reports and standalone cognitive results.
-Multimodal classification, compatible cognitive import and the guided tour are unavailable.
-A saved report can be opened, but AMOEBA never sees its contents or participant measurements.
+cognitive assessment. The current multimodal workflow accepts compatible resting-state EEGLAB SET
+recordings with required sidecars and T1 MRI NIfTI recordings with acquisition metadata.
+Format checks and scientific processing are separate. Saved browser tasks have descriptive results.
+Where model processing is enabled, browser tasks may supply experimental proxy inputs. Do not
+describe them as standardized HBN or NIH measurements. An available report can be opened from
+Analysis History. Use only the supplied status flags to describe this account's progress.
+Measurements, model scores, and report contents are unavailable to you. Point to the relevant
+on-screen visualization or report control if the user asks to see their values.
+
+Focus on AttenDx, ADHD, neurodevelopment, neuroscience, cognitive testing, mental health, sleep,
+nutrition and medication education. Redirect unrelated requests briefly, while responding
+supportively to urgent safety concerns and encouraging immediate local help when needed.
 
 AMFN uses an EEG spectral residual network on 37 eyes-closed features with missingness indicators;
 voxel-based gray-matter MRI with demographic and acquisition information; and pooled behavioral
@@ -60,6 +67,15 @@ NoDX means no assigned diagnosis. Historical test results informed selection; th
 contained 11 participants. Independent generalization and clinical validity are not established.
 """
 
+def job_context(context, job):
+    if job is None:
+        return
+    if job["status"] in JOB_STATES:
+        context["report_status"] = job["status"]
+    if job["status"] == "running" and job["phase"] in PHASES:
+        context["report_stage"] = job["phase"]
+
+
 # IDs and metadata are resolved server-side. The returned scope is internal only.
 def workspace_context(owner, route, identifier):
     if route not in ROUTES:
@@ -69,28 +85,40 @@ def workspace_context(owner, route, identifier):
         return None, context
     with closing(db()) as connection:
         if route == "Analysis":
-            record = connection.execute("""SELECT session_id FROM classification_reports
-                WHERE report_id=? AND owner_user_id=?""", (identifier, owner)).fetchone()
+            record = connection.execute("""SELECT r.session_id,r.model_version,a.status
+                FROM classification_reports r JOIN analysis_runs a
+                  ON a.run_id=r.run_id AND a.owner_user_id=r.owner_user_id AND a.session_id=r.session_id
+                WHERE r.report_id=? AND r.owner_user_id=?""", (identifier, owner)).fetchone()
             if not record:
                 raise HTTPException(404, "This report is unavailable.")
             context["report_available"] = True
+            context["classification_available"] = record["status"] == "completed" and record["model_version"] != VERSION
             return record["session_id"], context
         if route == "Analysis progress":
-            job = connection.execute("""SELECT session_id,status FROM report_jobs
+            job = connection.execute("""SELECT session_id,status,phase FROM report_jobs
                 WHERE job_id=? AND owner_user_id=?""", (identifier, owner)).fetchone()
             if not job:
                 raise HTTPException(404, "This report request is unavailable.")
-            if job["status"] in {"queued", "running", "completed", "failed"}:
-                context["report_status"] = job["status"]
+            job_context(context, job)
             return job["session_id"], context
         if route not in ANALYSIS_ROUTES:
             return None, context
-        session = connection.execute("""SELECT consent_status FROM assessment_sessions
-            WHERE session_id=? AND owner_user_id=?""", (identifier, owner)).fetchone()
+        session = connection.execute("""SELECT s.consent_status,j.status,j.phase,
+            EXISTS (SELECT 1 FROM behavioral_sessions b
+                WHERE b.owner_user_id=s.owner_user_id AND b.participant_id=s.participant_id
+                    AND b.assessment_session_id=s.session_id AND b.status='completed'
+                    AND b.completed_at IS NOT NULL) AS cognition_saved
+            FROM assessment_sessions s LEFT JOIN report_jobs j ON j.job_id=(
+                SELECT job_id FROM report_jobs WHERE owner_user_id=s.owner_user_id AND session_id=s.session_id
+                    ORDER BY created_at DESC LIMIT 1)
+            WHERE s.session_id=? AND s.owner_user_id=?""", (identifier, owner)).fetchone()
         if not session:
             raise HTTPException(404, "This analysis is unavailable.")
         if session["consent_status"] in {"pending", "acknowledged", "declined"}:
             context["consent_status"] = session["consent_status"]
+        if session["consent_status"] == "acknowledged":
+            context["cognitive_tasks_saved"] = bool(session["cognition_saved"])
+            job_context(context, session)
         if route == "Multimodal analysis" and session["consent_status"] == "acknowledged":
             assets = connection.execute("""SELECT modality,validation_status FROM uploaded_assets
                 WHERE session_id=? AND owner_user_id=? AND upload_status='uploaded'
