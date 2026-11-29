@@ -221,28 +221,26 @@ def session_summaries(conn, owner):
         assets_by_session.setdefault(asset["session_id"], []).append(asset)
 
     behavior_by_session = {row["assessment_session_id"]: row for row in conn.execute("""
-        WITH ranked AS (
+        SELECT assessment_session_id,status,task_version,completed_at,payload_json FROM (
             SELECT assessment_session_id,status,task_version,completed_at,payload_json,
                 ROW_NUMBER() OVER (PARTITION BY assessment_session_id
                     ORDER BY (status='completed') DESC,created_at DESC,rowid DESC) AS position
             FROM behavioral_sessions WHERE owner_user_id=? AND assessment_session_id IS NOT NULL
-        )
-        SELECT assessment_session_id,status,task_version,completed_at,payload_json FROM ranked WHERE position=1
+        ) AS ranked WHERE position=1
         """, (owner,)).fetchall()}
 
     jobs_by_session = {}
-    for job in conn.execute("""WITH ranked AS (
-        SELECT job_id,session_id,owner_user_id,kind,phase,status,report_id,email_status,email_delivery,error,
-            ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY created_at DESC,rowid ASC) AS position
-        FROM report_jobs WHERE owner_user_id=?
-    )
-    SELECT j.*, EXISTS (
+    for job in conn.execute("""SELECT j.*, EXISTS (
         SELECT 1 FROM classification_reports r
         JOIN analysis_runs a ON a.run_id=r.run_id AND a.status='completed'
         WHERE r.report_id=j.report_id AND r.owner_user_id=j.owner_user_id
             AND r.session_id=j.session_id AND r.model_version<>?
     ) AS saved_report_available
-    FROM ranked j WHERE j.position=1""", (owner, VERSION)).fetchall():
+    FROM (
+        SELECT job_id,session_id,owner_user_id,kind,phase,status,report_id,email_status,email_delivery,error,
+            ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY created_at DESC,rowid ASC) AS position
+        FROM report_jobs WHERE owner_user_id=?
+    ) j WHERE j.position=1""", (VERSION, owner)).fetchall():
         jobs_by_session[job["session_id"]] = public_job(job, report_available=bool(job["saved_report_available"]))
 
     return [serialize_session(session, assets_by_session.get(session["session_id"], ()),

@@ -92,6 +92,8 @@ class SessionEvidenceTests(unittest.TestCase):
             conn.set_trace_callback(statements.append)
             self.assertEqual(participants.session_summaries(conn, owner), [detailed])
             self.assertEqual(len(statements), 4)
+            # The hosted database adapter accepts SELECT as the first SQL token.
+            self.assertTrue(all(sql.lstrip().startswith("SELECT ") for sql in statements))
         saved = participants.get_classification_report(completed["report_id"], header)
         self.assertEqual(saved["report"]["inference_status"], "unavailable")
         self.assertNotIn("illustrations", saved["report"])
