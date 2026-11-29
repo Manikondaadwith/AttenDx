@@ -15,12 +15,25 @@ import Help from "./pages/Help.jsx";
 import { createWorkspaceAnalysis, getAnalysisJob, getAssessmentSession, getOnboarding, listClassificationReports, loadResearchWorkspace, recordConsent } from "./services/participantRepository.js";
 import "./pages/workspace.css";
 
-const Multimodal = lazy(() => import("./pages/Multimodal.jsx"));
+const loadMultimodal = () => import("./pages/Multimodal.jsx");
+const loadReports = () => import("./pages/Reports.jsx");
+const loadEvidenceBrief = () => import("./pages/EvidenceBrief.jsx");
+const Multimodal = lazy(loadMultimodal);
 const AttenDxFocus = lazy(() => import("./pages/AttenDxFocus.jsx"));
 const Analysis = lazy(() => import("./pages/Analysis.jsx"));
-const Reports = lazy(() => import("./pages/Reports.jsx"));
+const Reports = lazy(loadReports);
 const WorkspaceAmoeba = lazy(() => import("./components/WorkspaceAmoeba.jsx"));
-const EvidenceBrief = lazy(() => import("./pages/EvidenceBrief.jsx"));
+const EvidenceBrief = lazy(loadEvidenceBrief);
+
+const workspaceImports = {
+  "Multimodal analysis": loadMultimodal,
+  "Analysis History": loadReports,
+  "Research Brief": loadEvidenceBrief,
+};
+
+function prefetchWorkspacePage(page) {
+  workspaceImports[page]?.().catch(() => {});
+}
 
 const routes = {
   multimodal: "Multimodal analysis", cognitive: "Cognitive assessment", history: "Analysis History",
@@ -48,6 +61,7 @@ function SignedIn({account, onSignOut}) {
   const [attempt, setAttempt] = useState(0);
   const [entryError, setEntryError] = useState("");
   const [reportError, setReportError] = useState("");
+  const reportsFetchedAt = useRef(null);
   const contentArea = useRef(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -85,12 +99,15 @@ function SignedIn({account, onSignOut}) {
   useEffect(()=>{
     let current=true;
     setEntryError("");
+    const workspaceRead = loadResearchWorkspace().then(data => ({data}), error => ({error}));
     (async()=>{
       const onboarding=await getOnboarding();
       if(!current) return;
       if(onboarding.complete){
-        const data=await loadResearchWorkspace();
+        const {data, error} = await workspaceRead;
         if(!current) return;
+        if(error) throw error;
+        reportsFetchedAt.current = Date.now();
         setWorkspace(data);
       }
       setEntry(onboarding);
@@ -99,16 +116,18 @@ function SignedIn({account, onSignOut}) {
   },[account.userId,attempt]);
   async function finishOnboarding(result) {
     setWorkspace(await loadResearchWorkspace());
+    reportsFetchedAt.current = Date.now();
     setEntry(result);
     navigate("Overview", null, true);
   }
   function mergeSession(session) {
     setWorkspace(current=>({...current,sessions:[session,...current.sessions.filter(s=>s.session_id!==session.session_id)]}));
   }
-  const refreshReports = useCallback(async()=>{
+  const refreshReports = useCallback(async () => {
     try {
-      const reports=await listClassificationReports();
-      setWorkspace(data=>data?{...data,reports}:data);
+      const reports = await listClassificationReports();
+      reportsFetchedAt.current = Date.now();
+      setWorkspace(data => data ? {...data, reports} : data);
       setReportError("");
     } catch (reason) {
       setReportError(reason.message);
@@ -118,7 +137,7 @@ function SignedIn({account, onSignOut}) {
     page==="Multimodal analysis" ? id : null);
   useEffect(()=>{
     if(page!=="Analysis History" || !workspace) return;
-    refreshReports();
+    if (Date.now() - (reportsFetchedAt.current ?? 0) >= 20_000) refreshReports();
   },[page,!!workspace,refreshReports]);
   const historyHasPendingMail = workspace?.reports.some(report => ["pending", "sending"].includes(report.email_status));
   useEffect(() => {
@@ -260,7 +279,7 @@ function SignedIn({account, onSignOut}) {
   };
   const notice = !focusMode && multimodalJobs.notices.find(job => page!=="Multimodal analysis" || id!==job.session_id);
   return <div className={`attendx-workspace ${focusMode?"ad-focus-mode":""} ${collapsed?"attendx-nav-collapsed":""}`}>
-    {!focusMode && <WorkspaceSidebar page={navPage} go={chooseWorkspacePage} open={menu} collapsed={collapsed}/>}
+    {!focusMode && <WorkspaceSidebar page={navPage} go={chooseWorkspacePage} onIntent={prefetchWorkspacePage} open={menu} collapsed={collapsed}/>}
     {!focusMode && menu && <button className="attendx-nav-backdrop" aria-label="Close main menu" onClick={()=>setMenu(false)}/>}
     <main className="attendx-workspace-main" data-workspace-tour={page==="Overview" && entry.tour_requested ? "requested" : undefined}>
       {!focusMode && <WorkspaceTopbar page={isTaskPage ? "Cognitive assessment" : page} name={user.name} toggle={toggleMenu} expanded={mobile?menu:!collapsed}
@@ -271,7 +290,7 @@ function SignedIn({account, onSignOut}) {
       </div>}
       {error && <div role="alert" className="workspace-error">{error}<button className="text-button" onClick={()=>setError("")}>Dismiss</button></div>}
       {busy && !focusMode && <p className="ad-work-status" role="status">Working…</p>}
-      <Suspense fallback={<WorkspaceLoading/>}>{isTaskPage ? (hasConsent && (page==="Multimodal tasks" ? canRunLinkedTask : active.analysis_type!=="multimodal")
+      <Suspense fallback={<p className="ad-work-status" role="status">Loading {page.toLowerCase()}…</p>}>{isTaskPage ? (hasConsent && (page==="Multimodal tasks" ? canRunLinkedTask : active.analysis_type!=="multimodal")
         ? <AttenDxFocus key={id} parent={active} linked={page==="Multimodal tasks"}
             onCreate={()=>createAnalysis("cognitive",true)} onActivityChange={setTaskActive} onSaved={refreshSession}
             onDone={result=>{

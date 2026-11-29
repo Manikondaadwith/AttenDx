@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from auth import db, user_from_token
 from model3_intake import scientific_inputs
 
-from report_jobs import behavioral_report, complete_tasks, public_job, readiness, recording_preview, submit_job
+from report_jobs import VERSION, behavioral_report, complete_tasks, public_job, readiness, recording_preview, submit_job
 
 router = APIRouter(tags=["participants and sessions"])
 
@@ -55,6 +55,11 @@ def session_summary(conn, session_id: str, user_id: str):
         raise HTTPException(status_code=404, detail="Assessment session was not found.")
     assets = conn.execute("SELECT asset_id,modality,original_filename,size_bytes,uploaded_at,upload_status,validation_status,processing_status,validation_details_json FROM uploaded_assets WHERE session_id=? AND owner_user_id=? ORDER BY uploaded_at", (session_id, user_id)).fetchall()
     behavior = conn.execute("SELECT status,task_version,completed_at,payload_json FROM behavioral_sessions WHERE assessment_session_id=? AND owner_user_id=? ORDER BY (status='completed') DESC,created_at DESC,rowid DESC LIMIT 1", (session_id, user_id)).fetchone()
+    job = conn.execute("SELECT * FROM report_jobs WHERE session_id=? AND owner_user_id=? ORDER BY created_at DESC LIMIT 1", (session_id, user_id)).fetchone()
+    return serialize_session(session, assets, behavior, public_job(job, conn))
+
+
+def serialize_session(session, assets, behavior, job):
     behavioral_data = None
     if behavior:
         data = json.loads(behavior["payload_json"])
@@ -72,8 +77,8 @@ def session_summary(conn, session_id: str, user_id: str):
         "created_at": session["created_at"], "updated_at": session["updated_at"],
         "consent_status": session["consent_status"], "consent_recorded_at": session["consent_recorded_at"],
         "consent": json.loads(session["consent_data_json"]) if session["consent_data_json"] else None,
-        "analysis_job": public_job(conn.execute("SELECT * FROM report_jobs WHERE session_id=? AND owner_user_id=? ORDER BY created_at DESC LIMIT 1", (session_id, user_id)).fetchone(), conn),
-        "assets": [{**dict(asset), "validation_details": json.loads(asset["validation_details_json"]) if asset["validation_details_json"] else None} for asset in assets], "behavioral": behavioral_data,
+        "analysis_job": job,
+        "assets": [{**{key: value for key, value in dict(asset).items() if key != "session_id"}, "validation_details": json.loads(asset["validation_details_json"]) if asset["validation_details_json"] else None} for asset in assets], "behavioral": behavioral_data,
     }
 
 
@@ -197,10 +202,52 @@ def list_assessment_sessions(authorization: str | None = Header(default=None)):
     user = current_user(authorization)
     conn = db()
     try:
-        rows = conn.execute("SELECT session_id FROM assessment_sessions WHERE owner_user_id=? ORDER BY session_date DESC", (user["user_id"],)).fetchall()
-        return [session_summary(conn, row["session_id"], user["user_id"]) for row in rows]
+        return session_summaries(conn, user["user_id"])
     finally:
         conn.close()
+
+
+def session_summaries(conn, owner):
+    sessions = conn.execute("""SELECT * FROM assessment_sessions WHERE owner_user_id=?
+        ORDER BY session_date DESC""", (owner,)).fetchall()
+    if not sessions:
+        return []
+
+    assets_by_session = {}
+    for asset in conn.execute("""SELECT a.session_id,a.asset_id,a.modality,a.original_filename,a.size_bytes,
+        a.uploaded_at,a.upload_status,a.validation_status,a.processing_status,a.validation_details_json
+        FROM uploaded_assets a JOIN assessment_sessions s USING (session_id,owner_user_id)
+        WHERE a.owner_user_id=? ORDER BY a.uploaded_at""", (owner,)).fetchall():
+        assets_by_session.setdefault(asset["session_id"], []).append(asset)
+
+    behavior_by_session = {row["assessment_session_id"]: row for row in conn.execute("""
+        WITH ranked AS (
+            SELECT assessment_session_id,status,task_version,completed_at,payload_json,
+                ROW_NUMBER() OVER (PARTITION BY assessment_session_id
+                    ORDER BY (status='completed') DESC,created_at DESC,rowid DESC) AS position
+            FROM behavioral_sessions WHERE owner_user_id=? AND assessment_session_id IS NOT NULL
+        )
+        SELECT assessment_session_id,status,task_version,completed_at,payload_json FROM ranked WHERE position=1
+        """, (owner,)).fetchall()}
+
+    jobs_by_session = {}
+    for job in conn.execute("""WITH ranked AS (
+        SELECT job_id,session_id,owner_user_id,kind,phase,status,report_id,email_status,email_delivery,error,
+            ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY created_at DESC,rowid ASC) AS position
+        FROM report_jobs WHERE owner_user_id=?
+    )
+    SELECT j.*, EXISTS (
+        SELECT 1 FROM classification_reports r
+        JOIN analysis_runs a ON a.run_id=r.run_id AND a.status='completed'
+        WHERE r.report_id=j.report_id AND r.owner_user_id=j.owner_user_id
+            AND r.session_id=j.session_id AND r.model_version<>?
+    ) AS saved_report_available
+    FROM ranked j WHERE j.position=1""", (owner, VERSION)).fetchall():
+        jobs_by_session[job["session_id"]] = public_job(job, report_available=bool(job["saved_report_available"]))
+
+    return [serialize_session(session, assets_by_session.get(session["session_id"], ()),
+                              behavior_by_session.get(session["session_id"]), jobs_by_session.get(session["session_id"]))
+            for session in sessions]
 
 
 @router.get("/api/assessment-sessions/{session_id}")

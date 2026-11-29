@@ -86,6 +86,12 @@ class SessionEvidenceTests(unittest.TestCase):
             self.assertTrue(report_jobs.run_next(conn))
         completed = participants.get_job(job["job_id"], header)
         self.assertEqual(completed["status"], "completed")
+        with closing(auth.db()) as conn:
+            detailed = participants.session_summary(conn, session_id, owner)
+            statements = []
+            conn.set_trace_callback(statements.append)
+            self.assertEqual(participants.session_summaries(conn, owner), [detailed])
+            self.assertEqual(len(statements), 4)
         saved = participants.get_classification_report(completed["report_id"], header)
         self.assertEqual(saved["report"]["inference_status"], "unavailable")
         self.assertNotIn("illustrations", saved["report"])
@@ -123,6 +129,10 @@ class SessionEvidenceTests(unittest.TestCase):
                 status="completed", started_at="2026-11-27T00:00:00Z", completed_at="2026-11-27T00:05:00Z",
                 data={"events": events, "task_summaries": {"flanker": {"attendx_flanker_accuracy_overall": 0.85}}}), header)
             self.assertTrue(participants.get_assessment_session(identifier, header)["behavioral"]["report_available"])
+            by_id = {session["session_id"]: session for session in participants.list_assessment_sessions(header)}
+            self.assertEqual(set(by_id), {identifier, multi["session_id"]})
+            for session_id, summary in by_id.items():
+                self.assertEqual(summary, participants.get_assessment_session(session_id, header))
             with self.assertRaises(HTTPException) as error:
                 participants.download_cognitive_pdf(identifier, other)
             self.assertEqual(error.exception.status_code, 404)

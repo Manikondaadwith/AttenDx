@@ -31,7 +31,7 @@ async function request(path, options = {}) {
 
 export const listParticipants = () => request("/api/participants");
 export const createParticipant = () => request("/api/participants", { method: "POST", body: "{}" });
-export const listAssessmentSessions = () => request("/api/assessment-sessions");
+export const listAssessmentSessions = () => sharedRead("/api/assessment-sessions");
 export const createAssessmentSession = (participantId) => request("/api/assessment-sessions", { method: "POST", body: JSON.stringify({ participant_id: participantId }) });
 export const recordConsent = (sessionId, consent) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}/consent`, { method: "POST", body: JSON.stringify(consent) });
 export const getAssessmentSession = (sessionId) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}`);
@@ -39,7 +39,7 @@ export const getAnalysisReadiness = (sessionId) => request(`/api/assessment-sess
 export const listClassificationReports = () => sharedRead("/api/reports");
 export const requestSessionReport = (sessionId) => request(`/api/preview-sessions/${encodeURIComponent(sessionId)}`, { method: "POST" });
 export const getAnalysisJob = (jobId) => sharedRead(`/api/analysis-jobs/${encodeURIComponent(jobId)}`);
-export const getOnboarding = () => request("/api/onboarding");
+export const getOnboarding = () => sharedRead("/api/onboarding");
 export const getAnalysisReport = (reportId) => request(`/api/reports/${encodeURIComponent(reportId)}`);
 
 export async function loadResearchWorkspace() {

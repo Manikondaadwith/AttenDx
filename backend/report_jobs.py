@@ -85,7 +85,7 @@ def behavioral_report(data: dict | None, status: str | None, task_version: str |
     }
 
 
-def public_job(row, conn=None):
+def public_job(row, conn=None, *, report_available=None):
     if row is None:
         return None
     result = {key: row[key] for key in ("job_id", "session_id", "kind", "phase", "status", "report_id", "email_status", "email_delivery", "error")}
@@ -94,8 +94,9 @@ def public_job(row, conn=None):
             JOIN analysis_runs a ON a.run_id=r.run_id AND a.status='completed'
             WHERE r.report_id=? AND r.owner_user_id=? AND r.session_id=? AND r.model_version<>?""",
             (row["report_id"], row["owner_user_id"], row["session_id"], VERSION)).fetchone()
-        if not report:
-            result.update(report_id=None, status="failed", error="The saved multimodal report is unavailable.")
+        report_available = bool(report)
+    if report_available is False and row["kind"] == "multimodal" and row["status"] == "completed":
+        result.update(report_id=None, status="failed", error="The saved multimodal report is unavailable.")
     return result
 
 

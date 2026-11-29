@@ -7,14 +7,15 @@ const groups = [
 ];
 export const pageLabel = page => ({ "Analysis History": "Analysis history", "Research Brief": "Research brief", "Analysis": "Analysis report", "Analysis progress": "Report preparation", "Consent": "Assessment information and consent", "Tasks": "Cognitive assessment" })[page] || page;
 
-export function WorkspaceSidebar({ page, go, open, collapsed }) {
+export function WorkspaceSidebar({ page, go, onIntent, open, collapsed }) {
   return <aside id="attendx-main-menu" className={`attendx-nav ${open ? "attendx-nav-open" : ""}`}>
     <button type="button" className="attendx-nav-brand" onClick={()=>go("Overview")} aria-label="AttenDx Overview" title={collapsed ? "AttenDx Overview" : undefined}>
       <img src="/assets/attendx-logo-symbol.png" alt=""/><span>AttenDx</span>
     </button>
     {groups.map(([label, items])=><nav key={label} aria-label={label}><p>{label}</p>{items.map(([key, Icon])=>
       <button type="button" key={key} aria-current={page===key ? "page" : undefined} aria-label={pageLabel(key)}
-        title={collapsed ? pageLabel(key) : undefined} onClick={()=>go(key)}><Icon size={18} aria-hidden="true"/><span>{pageLabel(key)}</span></button>
+        title={collapsed ? pageLabel(key) : undefined} onFocus={()=>onIntent?.(key)}
+        onPointerEnter={()=>onIntent?.(key)} onClick={()=>go(key)}><Icon size={18} aria-hidden="true"/><span>{pageLabel(key)}</span></button>
     )}</nav>)}
     <p className="attendx-nav-footer">Research use only</p>
   </aside>;
