@@ -2,11 +2,29 @@
 
 Production is at [atten-dx.vercel.app](https://atten-dx.vercel.app/). The browser workflow uses experimental proxies for the model’s HBN and NIH behavioral inputs. The original source path remains available separately through its existing deployment routes.
 
+## 29 November 2026 refinement checkpoint
+
+The assessment list now uses four account-scoped SQL statements for any nonempty workspace, replacing a list query followed by four or more queries per session. Onboarding and collection reads overlap. Workspace links prefetch their route on hover or keyboard focus, and History reuses report metadata for up to 20 seconds while retaining explicit and job-triggered refreshes.
+
+| Authenticated production read | Before median | After median |
+| --- | ---: | ---: |
+| Assessment list | 8.618 s | 4.112 s |
+| Onboarding | 3.107 s | 3.387 s |
+| Reports | 3.243 s | 3.165 s |
+
+Three sequential samples per endpoint used the same existing owner session. The assessment list returned HTTP 200 and 97,353 bytes in all six successful before/after measurements. This is a 52% lower median for that endpoint. The first patched Space build temporarily returned 502 for the assessment list because the guarded Turso adapter accepts statements starting with SELECT. The corrected subqueries preserve the guard and passed three production reads. One browser check on the corrected release rendered the first History view in 998 ms and subsequent visits in 25 and 24 ms. Full startup and provider cold-start latency were not measured separately.
+
+The saved live report remained accessible and served a 72,794-byte PDF. Its persisted timing breakdown included 5.068 s validation, 38.177 s EEG preprocessing, 14.281 s MRI preprocessing, 0.059 s behavioral processing and 0.080 s fusion. These are prior computation timings read from the report. This pass did not repeat scientific processing. The worker already caches loaded model state within each bounded scientific subprocess, and the Space provisions pinned MRI assets at startup. Upload throughput, cold GPU availability, storage transfer, PDF rendering and Gmail time were not measured independently.
+
+The Focus timing change limits automatic interruption to active timed tasks. Instructions and checkpoint-save screens can regain focus without a restart dialog. Hidden or unfocused timed trials are discarded back to the last completed-task checkpoint. The 37 frontend tests and Vite build passed. The existing local backend regression exercises standalone completion, owner isolation, PDF generation and History listing. The development-only report preview remains available via `/?report-preview=model3`. Browser PDF import and History reuse for experimental proxy measurements still require a trustworthy participant/assessment linkage and a shared approved route; the production gateway still blocks browser PDF import. Three-route feature equivalence remains unverified.
+
+Performance release sources are GitHub `d4258f1` and `776c740`, the private Space `6588285184825f92c50566dcce803cda60dacf9c`, and Vercel `dpl_BfaYGbA1hyuEVBx988HJ3PcafEi3`. The subsequent Focus build is Vercel `dpl_URDKVd6nygMLWZszB6CEoHoXDToQ`. Vercel is Hobby and the Space is private on the existing ZeroGPU hardware. No billing or quota configuration changed. A release before the refinements can be restored by promoting Vercel `dpl_411NQjDux7ipaamNRk2cLdYar5Ab` and restoring the relevant source files from private Space revision `8503aebcf7d5cc9b11df65b78f51756fac5dfb52` in a new commit. Preserve mounted data and secrets.
+
 ## Gmail OAuth durability
 
 Google issues seven-day refresh tokens for External OAuth apps in Testing that request Gmail access. Moving the correct project to an eligible production configuration removes that fixed Testing limit for newly issued grants. Refresh tokens can still expire or be revoked. Gmail `gmail.send` is a sensitive, send-only scope. Google's production verification requirements and limited personal-use exception depend on who authorizes the app. AttenDx currently uses one server-side Gmail sender. [Google token expiration policy](https://developers.google.com/identity/protocols/oauth2#expiration) · [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes) · [Sensitive scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification)
 
-The last verified delivery was the live report attachment documented below. Brave listed the existing AttenDx tabs, but opening Google Auth Platform and reconnecting Playwright both timed out. The current project, publishing status, brand, configured scopes and verification state could not be confirmed. The audit made no OAuth or Space configuration changes.
+The last verified delivery was the live report attachment documented below. In the existing authenticated Brave session, Google Auth Platform for project `attendx-516114` showed the AttenDx brand and **Audience: External / Publishing status: Testing**. The remaining console navigation did not finish. No OAuth grant or Space Gmail secret was changed. The currently configured credential retains its Testing lifetime.
 
 To complete migration, open the correct Google Auth Platform project in Brave Beta and approve the Playwright connection for its tab. Verify Audience, Branding, Clients, Data Access and Verification Center. If Google requires verification, supply the real operator details, an approved public privacy policy and domain ownership evidence. After publishing, authorize the same Gmail sender with the send-only scope and offline access. Validate the new refresh token with the existing OAuth client before updating `GMAIL_REFRESH_TOKEN` in the private Space. Keep the old grant active through the cutover and verify one authorized live delivery before retiring it.
 

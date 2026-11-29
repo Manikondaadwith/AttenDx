@@ -378,15 +378,9 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
 
   useEffect(()=>{
     if(!focused) return;
-    const onVisibility=()=>{if(document.hidden) suspend("automatic");};
-    const onBlur=()=>suspend("automatic");
     const leave=()=>suspend("navigation",true);
-    document.addEventListener("visibilitychange",onVisibility);
-    window.addEventListener("blur",onBlur);
     window.addEventListener("pagehide",leave);
     return ()=>{
-      document.removeEventListener("visibilitychange",onVisibility);
-      window.removeEventListener("blur",onBlur);
       window.removeEventListener("pagehide",leave);
       leave();
     };
@@ -399,8 +393,20 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
       ? {...task,window:researchSaatWindow(attempt.events,trial)} : task;
     let onset=null,response=null,ended=false,timer,hideTimer,gapTimer,frame,confirmFrame;
     setVisible(false);
+    const interrupt = () => suspend("automatic");
+    const onVisibility = () => { if (document.hidden) interrupt(); };
+    if (document.hidden || !document.hasFocus()) {
+      interrupt();
+      return;
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("blur", interrupt);
     function settle() {
       if(ended || attempt.ended || attempt.suspended) return;
+      if (document.hidden || !document.hasFocus()) {
+        interrupt();
+        return;
+      }
       ended=true;input.current=null;clearTimeout(timer);clearTimeout(hideTimer);setVisible(false);
       attempt.events.push(focusEvent(trialTask,trial,onset,response,false,attempt.version));
       setCompleted(attempt.events.length);
@@ -433,6 +439,10 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
     function respond(value,method) {
       const at=performance.now();
       if(ended || onset===null || response || at-onset>trialTask.window) return;
+      if (document.hidden || !document.hasFocus()) {
+        interrupt();
+        return;
+      }
       response={value,method,at};
       if(task.key!=="saat") settle();
     }
@@ -461,7 +471,13 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
         });
       });
     },task.fixation);
-    return ()=>{clear();cancel.current=null;document.removeEventListener("keydown",keydown);};
+    return () => {
+      clear();
+      cancel.current=null;
+      document.removeEventListener("keydown",keydown);
+      document.removeEventListener("visibilitychange",onVisibility);
+      window.removeEventListener("blur",interrupt);
+    };
   },[phase,trialIndex,taskIndex]);
 
   function done(startAnalysis=false) {
@@ -489,11 +505,11 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
       </div>
     </header>
     {phase==="checkpoint" ? <p className="focus-checkpoint-status" role="status">Saving completed task…</p> :
-      phase==="paused" || phase==="exiting" ? <Dialog key={phase} onDismiss={phase==="exiting" && !saving ? restartTask : undefined} label={phase==="exiting"?"Leave assessment?":pauseReason==="automatic"?"Welcome back.":"Take a moment."}>
+      phase==="paused" || phase==="exiting" ? <Dialog key={phase} onDismiss={phase==="exiting" && !saving ? restartTask : undefined} label={phase==="exiting"?"Leave assessment?":pauseReason==="automatic"?"Assessment paused":"Take a moment."}>
         <Pause size={27} className="focus-pause-icon" aria-hidden="true"/>
-        <h2>{phase==="exiting"?"Leave assessment?":pauseReason==="automatic"?"Welcome back.":"Take a moment."}</h2>
+        <h2>{phase==="exiting"?"Leave assessment?":pauseReason==="automatic"?"Assessment paused":"Take a moment."}</h2>
         {phase==="exiting" ? <p>Leaving will discard this unfinished cognitive assessment.{linked?" Your EEG and MRI recordings will remain saved.":""}</p> :
-          <><p>{pauseReason==="automatic"?"Your assessment was interrupted. ":""}{!restartName
+          <><p>{pauseReason==="automatic"?"This task paused when you left the active window. ":""}{!restartName
             ? "Your completed tasks are saved for your report." : `Restart ${restartName} to continue. Your completed tasks remain saved.`}</p>
             <TaskProgress completed={completedTasks}/></>}
         {dialogError && <p role="alert">{dialogError}</p>}
