@@ -12,12 +12,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from auth import db
 from participants import current_user, session_summary
 from report_jobs import attachments_allowed, complete_tasks, public_app_url
-from model3_intake import COGNITION_BLOCKER, scientific_inputs, select_source
+from model3_intake import COGNITION_BLOCKER, recording_assets, scientific_inputs, select_source
+from cognitive_reuse import PREFIX, decode_pdf, grant_browser_source, stored_browser_pdf, verify_browser_pdf
 from compatible_pdf import attach_signed_pdf
 
 router = APIRouter(prefix="/api/multimodal", tags=["multimodal"])
 CONSENT_VERSION = "attendx-multimodal-permission-v1"
-HISTORY_BLOCKER = "No compatible cognitive reports match these recordings. Import a signed Model 3 report to add one."
+HISTORY_BLOCKER = "No saved cognitive assessments match these recordings. You can complete a new assessment or import a compatible PDF."
 FILE_FORMATS = {"eeg": [".set"], "mri": [".nii", ".nii.gz"]}
 
 
@@ -97,7 +98,10 @@ def collection(conn, session, owner):
         "cognition_compatible": selected is not None,
         "focus_unfinished": checkpoint_exists(conn, session_id),
         "formats": FILE_FORMATS,
-        "history": [{"source_id": source["source_id"], "assessment_date": source["assessment_date"], "pdf_available": bool(source["issued_pdf_sha256"])} for source in sources],
+        "history": [{"source_id": source["source_id"], "assessment_date": source["assessment_date"],
+                     "assessment_id": source.get("origin_id"), "source_kind": source.get("source_kind"),
+                     "pdf_available": bool(source["issued_pdf_sha256"] or source.get("pdf_available"))}
+                    for source in sources],
         "history_reason": HISTORY_BLOCKER,
         "email_delivery": row["email_delivery"] if row else "disabled",
         "email_attachment_available": attachments_allowed(),
@@ -214,11 +218,24 @@ def use_cognitive_history(session_id: str, source_id: str, authorization: str | 
         source = next((row for row in sources if row["source_id"] == source_id), None)
         if not source:
             raise HTTPException(404, "No verified cognitive record is available for these recordings.")
-        if source["issuer"]:
+        if source.get("source_kind") == "browser":
+            grant_browser_source(conn, session, recording_assets(conn, session), source)
+        elif source["issuer"]:
             pdf = conn.execute("SELECT issued_pdf FROM amfn_behavior_sources WHERE source_id=?", (source_id,)).fetchone()[0]
             attach_signed_pdf(conn, session, owner, pdf)
         select_source(conn, session_id, source_id)
         return collection(conn, session, owner)
+
+
+class CognitivePdfImport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pdf_base64: str = Field(min_length=1, max_length=2_796_204)
+
+
+@router.post("/{session_id}/cognitive-pdf-import")
+def import_cognitive_pdf(session_id: str, body: CognitivePdfImport, authorization: str | None = Header(default=None)):
+    owner = current_user(authorization)["user_id"]
+    return match_cognitive_pdf(session_id, owner, decode_pdf(body.pdf_base64))
 
 
 @router.post("/{session_id}/cognitive-report")
@@ -230,6 +247,10 @@ def verify_cognitive_report(session_id: str, file: UploadFile, authorization: st
         raise HTTPException(413, "Choose a cognitive PDF smaller than 8 MB.")
     if not pdf.startswith(b"%PDF-") or b"%%EOF" not in pdf[-1024:]:
         raise HTTPException(422, "Choose a valid cognitive PDF.")
+    return match_cognitive_pdf(session_id, owner, pdf)
+
+
+def match_cognitive_pdf(session_id, owner, pdf):
     digest = hashlib.sha256(pdf).hexdigest()
     with closing(db()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -237,6 +258,10 @@ def verify_cognitive_report(session_id: str, file: UploadFile, authorization: st
         session = owned_session(conn, session_id, owner)
         _, sources, _, _ = scientific_inputs(conn, session)
         signed = attach_signed_pdf(conn, session, owner, pdf)
+        if not signed and (browser := verify_browser_pdf(conn, session, sources, pdf)):
+            grant_browser_source(conn, session, recording_assets(conn, session), browser)
+            select_source(conn, session_id, browser["source_id"])
+            return {"compatible": True, "collection": collection(conn, session, owner)}
         source = next((row for row in sources if digest == row["pdf_sha256"]), None)
         if signed or source:
             select_source(conn, session_id, signed or source["source_id"])
@@ -259,10 +284,15 @@ def download_source_report(session_id: str, source_id: str, authorization: str |
     with closing(db()) as conn:
         session = owned_session(conn, session_id, owner)
         _, sources, _, _ = scientific_inputs(conn, session)
-        source = next((row for row in sources if row["source_id"] == source_id and row["issued_pdf_sha256"]), None)
+        source = next((row for row in sources if row["source_id"] == source_id and (row["issued_pdf_sha256"] or row.get("pdf_available"))), None)
         if not source:
             raise HTTPException(404, "This compatible cognitive PDF is unavailable.")
-        pdf = conn.execute("SELECT issued_pdf FROM amfn_behavior_sources WHERE source_id=? AND owner_user_id=?",
-                           (source_id, owner)).fetchone()[0]
+        if source.get("source_kind") == "browser":
+            pdf = stored_browser_pdf(conn, owner, source_id.removeprefix(PREFIX))
+        else:
+            pdf = conn.execute("SELECT issued_pdf FROM amfn_behavior_sources WHERE source_id=? AND owner_user_id=?",
+                               (source_id, owner)).fetchone()[0]
+        if pdf is None:
+            raise HTTPException(404, "This compatible cognitive PDF is unavailable.")
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": 'attachment; filename="AttenDx-verified-cognitive-source.pdf"'})

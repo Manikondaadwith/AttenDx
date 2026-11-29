@@ -41,7 +41,7 @@ export default function Reports({ reports = [], cognitiveSessions = [], onOpenRe
       <h3>Cognitive assessments</h3>
       <ul>{cognitiveSessions.map(item=><li key={item.session_id}>
         <div><strong>{item.session_id}</strong><p>{item.behavioral.completed_at ? new Date(item.behavioral.completed_at).toLocaleDateString() : "Completion date unavailable"} · Descriptive results</p></div>
-        <button className="text-button" onClick={()=>onOpenCognitive(item.session_id)}>View results</button>
+        <button className="text-button" onClick={()=>onOpenCognitive(item.session_id)}>View report</button>
         <button className="text-button" disabled={Boolean(downloading)} onClick={()=>downloadCognitive(item.session_id)}><Download size={14}/> PDF</button>
       </li>)}</ul>
     </section>}

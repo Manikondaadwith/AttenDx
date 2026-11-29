@@ -9,6 +9,12 @@ from fastapi import HTTPException
 MODEL_VERSION = "AMFN-Model-3"
 SITE_CODES = {"HBNsiteCBIC|VNavNorm", "HBNsiteRU|HCP"}
 COGNITION_BLOCKER = "Select authorized original HBN SAAT measurements and standardized NIH Toolbox scores. AttenDx Focus reports are descriptive."
+def browser_proxies_enabled():
+    # The deployed experimental worker supports proxy inputs. Local research
+    # inference still requires original measurements.
+    return os.getenv("ATTENDX_MRI_DEVICE") == "queue"
+
+
 UPLOAD_ROOT = Path(__file__).with_name("uploads")
 HANDOFF = Path(__file__).resolve().parents[1] / "AttenDx_Model3_Integration_Handoff"
 
@@ -47,6 +53,7 @@ def available_sources(conn, session, assets):
     if set(assets) != {"eeg", "mri"} or session["consent_status"] != "acknowledged":
         return []
     from compatible_pdf import reusable_sources
+    from cognitive_reuse import PREFIX, browser_sources
 
     live = conn.execute("""SELECT s.source_id,s.assessment_date,s.pdf_sha256,s.issued_pdf_sha256,s.record_json,s.evidence_json,
         s.issuer,g.site_acquisition,g.association_json,g.selected FROM amfn_behavior_grants g JOIN amfn_behavior_sources s USING(source_id)
@@ -57,9 +64,14 @@ def available_sources(conn, session, assets):
     details = conn.execute("SELECT * FROM multimodal_intake WHERE session_id=?", (session["session_id"],)).fetchone()
     reusable = reusable_sources(conn, session, assets, details)
     eligible_ids = {row["source_id"] for row in reusable}
-    compatible = {row["source_id"]: dict(row) for row in live if row["issuer"] is None or row["source_id"] in eligible_ids}
+    compatible = {row["source_id"]: dict(row) for row in live
+                  if not row["source_id"].startswith(PREFIX)
+                  and (row["issuer"] is None or row["source_id"] in eligible_ids)}
     for row in reusable:
         compatible.setdefault(row["source_id"], {**dict(row), "site_acquisition": row["acquisition"], "association_json": "{}", "selected": 0})
+    if browser_proxies_enabled():
+        selected = {row["source_id"] for row in live if row["selected"]}
+        compatible.update((row["source_id"], row) for row in browser_sources(conn, session, details, assets, selected))
     return sorted(compatible.values(), key=lambda row: row["assessment_date"], reverse=True)
 
 
@@ -73,13 +85,15 @@ def scientific_inputs(conn, session):
     details = conn.execute("SELECT * FROM multimodal_intake WHERE session_id=?", (session["session_id"],)).fetchone()
     sources = available_sources(conn, session, assets)
     source = next((row for row in sources if row["selected"]), None)
+    if not source:
+        source = next((row for row in sources if row.get("fresh")), None)
     blockers = []
     if not details or session["consent_status"] != "acknowledged":
         blockers.append("Complete the assessment details and permission.")
     if set(assets) != {"eeg", "mri"}:
         blockers.append("Add compatible EEG and MRI recording bundles.")
     if not source:
-        blockers.append(COGNITION_BLOCKER)
+        blockers.append("Complete or select a compatible cognitive assessment." if browser_proxies_enabled() else COGNITION_BLOCKER)
     if error := runtime_blocker():
         blockers.append(error)
     snapshot = None
@@ -90,7 +104,7 @@ def scientific_inputs(conn, session):
             "age": details["age"], "sex_male": details["sex_male"],
             "site_acquisition": source["site_acquisition"],
             "behavior_source_id": source["source_id"],
-            "cognitive_pdf_reference": {"kind": "verified_source_pdf", "source_id": source["source_id"]} if source["pdf_sha256"] or source["issued_pdf_sha256"] else None,
+            "cognitive_pdf_reference": {"kind": "verified_source_pdf", "source_id": source["source_id"]} if source["pdf_sha256"] or source["issued_pdf_sha256"] or source.get("pdf_available") else None,
             "behavior": json.loads(source["record_json"]),
             "behavior_evidence": {**json.loads(source["evidence_json"]), **json.loads(source["association_json"]),
                                   "assessment_date": source["assessment_date"]},

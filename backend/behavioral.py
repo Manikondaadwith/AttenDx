@@ -116,6 +116,18 @@ def save_session(request: BehavioralSession, authorization: str | None = Header(
         conn.execute("UPDATE assessment_sessions SET status=?,updated_at=? WHERE session_id=? AND owner_user_id=?", (session_status, now, request.assessment_session_id, user["user_id"]))
         if request.task_version in LIVE_FOCUS_VERSIONS:
             conn.execute("DELETE FROM focus_checkpoints WHERE attempt_id=?", (request.session_id,))
+        if request.status == "completed" and (assessment["analysis_type"] == "cognitive"
+                or request.task_version in LIVE_FOCUS_VERSIONS):
+            from cognitive_reuse import render_cognitive_pdf
+            if complete_tasks(request.data, request.task_version) and request.completed_at:
+                pdf = render_cognitive_pdf(request.assessment_session_id, request.session_id, request.data,
+                                           request.completed_at, request.task_version)
+                conn.execute("UPDATE behavioral_sessions SET cognitive_pdf=? WHERE session_id=? AND owner_user_id=?",
+                             (pdf, request.session_id, user["user_id"]))
+            if assessment["analysis_type"] == "multimodal":
+                from model3_intake import browser_proxies_enabled, select_source
+                if browser_proxies_enabled():
+                    select_source(conn, request.assessment_session_id, None)
         conn.commit()
     finally:
         conn.close()

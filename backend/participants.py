@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from auth import db, user_from_token
 from model3_intake import scientific_inputs
 
-from report_jobs import VERSION, behavioral_report, complete_tasks, public_job, readiness, recording_preview, submit_job
+from report_jobs import VERSION, complete_tasks, public_job, readiness, recording_preview, submit_job
 
 router = APIRouter(tags=["participants and sessions"])
 
@@ -36,6 +36,7 @@ class SessionCreate(BaseModel):
 class AnalysisCreate(BaseModel):
     analysis_type: str = Field(pattern="^(multimodal|cognitive)$")
     cognitive_acknowledged: bool = False
+    cognitive_age: float | None = Field(default=None, ge=18, le=120, allow_inf_nan=False)
 
 
 class ConsentRecord(BaseModel):
@@ -160,6 +161,8 @@ def create_workspace_analysis(request: AnalysisCreate, authorization: str | None
             if request.analysis_type == "cognitive" and request.cognitive_acknowledged:
                 permission = {"age_group": "adult", "adult_acknowledged": True,
                               "consent_version": "attendx-focus-adult-v1"}
+                if request.cognitive_age is not None:
+                    permission.update(consent_version="attendx-focus-self-v2", cognitive_age=request.cognitive_age)
                 conn.execute("""UPDATE assessment_sessions SET consent_status='acknowledged',
                     consent_recorded_at=?,consent_data_json=? WHERE session_id=? AND owner_user_id=?""",
                     (now.isoformat(), json.dumps(permission), analysis_id, owner))
@@ -176,21 +179,22 @@ def download_cognitive_pdf(session_id: str, authorization: str | None = Header(d
         row = conn.execute("""SELECT b.session_id AS attempt_id,b.payload_json,b.completed_at,b.task_version,b.cognitive_pdf
             FROM behavioral_sessions b JOIN assessment_sessions s ON s.session_id=b.assessment_session_id
             WHERE s.session_id=? AND s.owner_user_id=? AND b.owner_user_id=? AND b.status='completed'
-            AND s.consent_status='acknowledged' 
+            AND s.consent_status='acknowledged' AND b.participant_id=s.participant_id
             ORDER BY b.created_at DESC,b.rowid DESC LIMIT 1""", (session_id, owner, owner)).fetchone()
         if not row or not row["completed_at"]:
             raise HTTPException(404, "Cognitive report was not found.")
         data = json.loads(row["payload_json"])
         if not complete_tasks(data, row["task_version"]):
             raise HTTPException(404, "Cognitive report was not found.")
-        report = {"report_type": "cognitive", "session_id": session_id,
-                  "behavioral": behavioral_report(data, "completed", row["task_version"])}
         pdf = row["cognitive_pdf"]
         if pdf is None:
-            pdf = render_pdf(report, row["completed_at"], session_id)
+            from cognitive_reuse import render_cognitive_pdf
+            pdf = render_cognitive_pdf(session_id, row["attempt_id"], data, row["completed_at"], row["task_version"])
             with conn:
-                conn.execute("UPDATE behavioral_sessions SET cognitive_pdf=? WHERE session_id=? AND owner_user_id=?",
-                             (pdf, row["attempt_id"], owner))
+                conn.execute("""UPDATE behavioral_sessions SET cognitive_pdf=?
+                    WHERE session_id=? AND owner_user_id=? AND cognitive_pdf IS NULL""", (pdf, row["attempt_id"], owner))
+                pdf = conn.execute("SELECT cognitive_pdf FROM behavioral_sessions WHERE session_id=? AND owner_user_id=?",
+                                   (row["attempt_id"], owner)).fetchone()["cognitive_pdf"]
         return Response(pdf, media_type="application/pdf",
                         headers={"Content-Disposition": 'attachment; filename="AttenDx-cognitive-report.pdf"'})
     finally:

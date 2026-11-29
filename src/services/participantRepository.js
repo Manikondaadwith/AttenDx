@@ -1,5 +1,4 @@
 import { pilotAssessmentUrl } from "./pilotAssessmentUrl.js";
-import { usesVercelGateway } from "./apiUrl.js";
 
 // Share identical in-flight reads within the current authenticated session.
 const reads = new Map();
@@ -54,8 +53,8 @@ export const getRecordingPreview = (sessionId, assetId, signal) => request(
 );
 
 
-export const createWorkspaceAnalysis = (analysisType, cognitiveAcknowledged = false) => request("/api/workspace-analyses", {
-  method: "POST", body: JSON.stringify({analysis_type: analysisType, cognitive_acknowledged: cognitiveAcknowledged}),
+export const createWorkspaceAnalysis = (analysisType, cognitiveAcknowledged = false, cognitiveAge = null) => request("/api/workspace-analyses", {
+  method: "POST", body: JSON.stringify({analysis_type: analysisType, cognitive_acknowledged: cognitiveAcknowledged, cognitive_age: cognitiveAge}),
 });
 
 export async function getCognitivePdf(id) {
@@ -103,11 +102,17 @@ export const updateFocusCheckpoint = (id, body, keepalive=false) => request(`${c
 });
 export const discardFocusCheckpoint = (id, revision) => request(`${checkpointPath}/${id}?revision=${revision}`, {method:"DELETE"});
 
-export function verifyCognitivePdf(id, file) {
-  if (usesVercelGateway) return Promise.reject(new Error("Scientific source PDF uploads are unavailable in the cloud research demo."));
-  const body = new FormData();
-  body.append("file", file);
-  return request(multimodalPath(id)+"/cognitive-report", { method:"POST", body });
+export async function verifyCognitivePdf(id, file) {
+  if (file.size > 2 * 1024 * 1024) throw new Error("Choose a cognitive PDF no larger than 2 MB.");
+  const pdf = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(",", 2)[1]);
+    reader.onerror = () => reject(new Error("Could not read this PDF."));
+    reader.readAsDataURL(file);
+  });
+  return request(multimodalPath(id)+"/cognitive-pdf-import", {
+    method:"POST", body:JSON.stringify({pdf_base64:pdf}),
+  });
 }
 
 export const selectCognitiveHistory = (id, source) =>

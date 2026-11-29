@@ -240,7 +240,7 @@ function Cognitive({ stage, data, heading, onChoose, onBack, onPdf, onSelectHist
       <div className="amfn-art amfn-art-small"><CognitiveArt kind={importing ? "import" : "history"}/></div>
       <p className="amfn-kicker">Cognition · Attention &amp; performance</p>
       <h2 ref={heading} tabIndex={-1}>{importing ? "Import a report." : "Use analysis history."}</h2>
-      <p className="amfn-description">{importing ? "Choose an authorized cognitive PDF for these recordings." : data.history.length ? "Choose a verified record for these recordings." : data.history_reason}</p>
+      <p className="amfn-description">{importing ? "Choose an authorized cognitive PDF for these recordings." : data.history.length ? "Choose an eligible assessment for these recordings." : data.history_reason}</p>
       {data.focus_unfinished && <p className="amfn-helper">Your unfinished cognitive assessment stays saved in AttenDx Focus. These input options use separate measurements.</p>}
       {importing && <>
         <FileDrop name="PDF" accepts={[".pdf"]} onFile={onPdf} disabled={busy}/>
@@ -248,10 +248,11 @@ function Cognitive({ stage, data, heading, onChoose, onBack, onPdf, onSelectHist
       {!importing && data.history.length > 0 && <div className="amfn-cognitive-choices">
         {data.history.map(record=><div key={record.source_id}>
         <button type="button" key={record.source_id} disabled={busy} onClick={()=>onSelectHistory(record.source_id)}>
-          <CognitiveArt kind="history"/><span><strong>Verified cognitive assessment</strong><small>{record.assessment_date}</small></span>
+          <CognitiveArt kind="history"/><span><strong>{record.source_kind==="browser" ? "Browser cognitive assessment" : "Research cognitive assessment"}</strong>
+            <small>{[record.assessment_id, record.assessment_date && new Date(record.assessment_date).toLocaleDateString()].filter(Boolean).join(" · ")}</small></span>
           <ChevronRight size={16} aria-hidden="true"/>
         </button>
-        {record.pdf_available && <button type="button" className="amfn-link" disabled={busy} onClick={()=>onDownloadVerified(record.source_id)}>Download verified PDF</button>}
+        {record.pdf_available && <button type="button" className="amfn-link" disabled={busy} onClick={()=>onDownloadVerified(record.source_id)}>Download PDF</button>}
         </div>)}
       </div>}
       <Back onClick={onBack}/>

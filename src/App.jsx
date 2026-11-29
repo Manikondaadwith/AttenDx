@@ -188,8 +188,8 @@ function SignedIn({account, onSignOut}) {
     try{await action();}catch(reason){setError(reason.message);}
     finally{pending.current=false;setBusy(false);}
   }
-  async function createAnalysis(type, cognitiveAcknowledged=false) {
-    const session = await createWorkspaceAnalysis(type,cognitiveAcknowledged);
+  async function createAnalysis(type, cognitiveAcknowledged=false, cognitiveAge=null) {
+    const session = await createWorkspaceAnalysis(type,cognitiveAcknowledged,cognitiveAge);
     mergeSession(session);
     return session;
   }
@@ -259,7 +259,7 @@ function SignedIn({account, onSignOut}) {
       onCreate={()=>createAnalysis("multimodal")} onActivate={sessionId=>navigate("Multimodal analysis",sessionId,true)}
       onSessionChanged={refreshSession} onTasks={sessionId=>navigate("Multimodal tasks",sessionId)}
       onHistory={()=>navigate("Analysis History")} onStartNew={()=>start("multimodal")} onJob={multimodalJobs.watch}/>,
-    "Cognitive assessment":<AttenDxFocus onCreate={()=>createAnalysis("cognitive",true)}
+    "Cognitive assessment":<AttenDxFocus onCreate={age=>createAnalysis("cognitive",true,age)}
       onActivityChange={setTaskActive} onSaved={refreshSession}
       onResumeLinked={sessionId=>navigate("Multimodal tasks",sessionId)}/>,
     Consent:!active || active.analysis_type==="multimodal" ? missing : active.consent_status!=="pending" ? <section className="ad-work-entry"><h2>{hasConsent?"Consent recorded":"Participation declined"}</h2>
@@ -292,7 +292,7 @@ function SignedIn({account, onSignOut}) {
       {busy && !focusMode && <p className="ad-work-status" role="status">Working…</p>}
       <Suspense fallback={<p className="ad-work-status" role="status">Loading {page.toLowerCase()}…</p>}>{isTaskPage ? (hasConsent && (page==="Multimodal tasks" ? canRunLinkedTask : active.analysis_type!=="multimodal")
         ? <AttenDxFocus key={id} parent={active} linked={page==="Multimodal tasks"}
-            onCreate={()=>createAnalysis("cognitive",true)} onActivityChange={setTaskActive} onSaved={refreshSession}
+            onCreate={age=>createAnalysis("cognitive",true,age)} onActivityChange={setTaskActive} onSaved={refreshSession}
             onDone={result=>{
               if (page==="Multimodal tasks" && result?.autoStart===true) setAutoAnalysisRequest({id});
               else setAutoAnalysisRequest(null);

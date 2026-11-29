@@ -102,3 +102,21 @@
   .focus-draft-actions {grid-column:2;}
   .focus-header-actions {font-size:.8rem;}
 }
+
+.focus-reuse-age {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  width: fit-content;
+  margin: 0 0 .9rem;
+}
+.focus-reuse-age input {
+  width: 5.25rem;
+  min-height: 2.3rem;
+  padding: .35rem .6rem;
+  border: 1px solid #dfe3dd;
+  border-radius: .55rem;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}

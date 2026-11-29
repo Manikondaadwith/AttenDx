@@ -1,5 +1,6 @@
 from contextlib import closing, ExitStack
 from pathlib import Path
+import base64
 import json
 import tempfile
 import unittest
@@ -259,6 +260,95 @@ class MultimodalTests(unittest.TestCase):
         self.assertFalse(actual.json()["compatible"])
         self.assertEqual(self.client.post(self.path+"/cognitive-report",headers=self.other,files={"file":("test.pdf",download.content)}).status_code,404)
         self.assertFalse(self.client.get(self.path,headers=self.owner).json()["cognition_compatible"])
+
+    def test_browser_cognition_pdf_history_and_new_tasks_share_worker_inputs(self):
+        from cognitive_reuse import pdf_attempt
+        from model3_intake import scientific_inputs
+
+        def finish(session):
+            blocks = [(condition, targets) for condition, targets in
+                      (("sustained_attention", 28), ("inhibitory_control", 12))]
+            events = [dict(task_name="saat", trial_index=i, condition=condition,
+                           stimulus_position="upper" if i <= targets else "lower",
+                           outcome="hit" if i <= targets else "correct_rejection",
+                           reaction_time_ms=460 + i if i <= targets else None,
+                           is_scored=True, trial_valid=True)
+                      for condition, targets in blocks for i in range(1, 41)]
+            events += [dict(task_name=task, trial_index=i, condition="incongruent",
+                            expected_response="left", response="left", is_correct=True, reaction_time_ms=690 + i,
+                            is_scored=True, trial_valid=True)
+                       for task, count in (("flanker", 20), ("card_sort", 30)) for i in range(1, count + 1)]
+            checkpoint = self.client.post("/api/focus-checkpoints", headers=self.owner, json={
+                "assessment_id": session["session_id"], "protocol_version": report_jobs.RESEARCH_FOCUS_VERSION,
+            })
+            self.assertEqual(checkpoint.status_code, 200, checkpoint.text)
+            attempt = checkpoint.json()["attempt_id"]
+            path = f"/api/focus-checkpoints/{attempt}"
+            claimed = self.client.post(path + "/claim", headers=self.owner, json={"revision": 0}).json()
+            revision = claimed["revision"]
+            for end in (80, 100, 130):
+                saved = self.client.put(path, headers=self.owner, json={"revision": revision, "events": events[:end],
+                                         "elapsed_ms": 1234, "interrupted": end > 80})
+                self.assertEqual(saved.status_code, 200, saved.text)
+            record = dict(session_id=attempt, assessment_session_id=session["session_id"],
+                          participant_id=session["participant_id"], task_version=report_jobs.RESEARCH_FOCUS_VERSION,
+                          status="completed", started_at="2026-11-27T10:00:00Z", completed_at="2026-11-27T10:05:00Z",
+                          data={"events": events}, checkpoint_revision=revision)
+            for _ in range(2):
+                result = self.client.post("/api/behavioral-sessions", headers=self.owner, json=record)
+                self.assertEqual(result.status_code, 200, result.text)
+            with closing(auth.db()) as conn:
+                pdf = conn.execute("SELECT cognitive_pdf FROM behavioral_sessions WHERE session_id=?", (attempt,)).fetchone()[0]
+            self.assertEqual(pdf_attempt(pdf), attempt)
+            return "browser-proxy-" + attempt, pdf
+
+        def snapshot():
+            with closing(auth.db()) as conn:
+                target = conn.execute("SELECT * FROM assessment_sessions WHERE session_id=?", (self.session_id,)).fetchone()
+                blockers, _, _, inputs = scientific_inputs(conn, target)
+            self.assertFalse(blockers)
+            return inputs
+
+        with patch("model3_intake.browser_proxies_enabled", return_value=True), patch("model3_intake.runtime_blocker", return_value=None):
+            self.assertEqual(self.save_details().status_code, 200)
+            self.fixture_recordings()
+            target = self.client.get("/api/assessment-sessions/" + self.session_id, headers=self.owner).json()
+            fresh_id, fresh_pdf = finish(target)
+            fresh = snapshot()
+            self.assertEqual(fresh["behavior_source_id"], fresh_id)
+            self.assertEqual(self.client.post(self.path + "/cognitive-history/" + fresh_id, headers=self.owner).status_code, 200)
+            self.assertEqual(snapshot(), fresh)
+            route = self.path + "/cognitive-pdf-import"
+            encode = lambda pdf: {"pdf_base64": base64.b64encode(pdf).decode()}
+            imported = self.client.post(route, headers=self.owner, json=encode(fresh_pdf))
+            self.assertEqual(imported.status_code, 200, imported.text)
+            self.assertEqual(snapshot(), fresh)
+
+            standalone = self.client.post("/api/workspace-analyses", headers=self.owner, json={
+                "analysis_type": "cognitive", "cognitive_acknowledged": True, "cognitive_age": 21.5,
+            }).json()
+            self.assertNotEqual(standalone["session_id"], self.session_id)
+            source, pdf = finish(standalone)
+            listing = self.client.get("/api/assessment-sessions", headers=self.owner).json()
+            self.assertTrue(next(s for s in listing if s["session_id"] == standalone["session_id"])["behavioral"]["report_available"])
+            collection = self.client.get(self.path, headers=self.owner).json()
+            self.assertIn(source, [row["source_id"] for row in collection["history"]])
+            history = self.path + "/cognitive-history/" + source
+            self.assertEqual(self.client.get(history + "/pdf", headers=self.owner).content, pdf)
+            self.assertEqual(self.client.post(history, headers=self.owner).status_code, 200)
+            historical = snapshot()
+            self.assertEqual(historical["behavior"], fresh["behavior"])
+            self.assertEqual(self.client.post(route, headers=self.owner, json=encode(pdf)).status_code, 200)
+            self.assertEqual(snapshot(), historical)
+            self.assertEqual(self.client.post(route, headers=self.other, json=encode(pdf)).status_code, 404)
+            self.assertEqual(self.client.post(route, headers=self.owner, json=encode(pdf.replace(b"%PDF-1", b"%PDF-2", 1))).status_code, 422)
+            with closing(auth.db()) as conn, conn:
+                conn.execute("UPDATE multimodal_intake SET subject='other' WHERE session_id=?", (self.session_id,))
+            self.assertEqual(self.client.post(history, headers=self.owner).status_code, 404)
+            denied = self.client.post(route, headers=self.owner, json=encode(pdf))
+            self.assertFalse(denied.json().get("compatible", False))
+            self.assertEqual(self.client.get(history + "/pdf", headers=self.owner).status_code, 404)
+            self.assertEqual(snapshot()["behavior_source_id"], fresh_id)
 
     def test_unspecified_provenance_preserves_permission_requirements(self):
         self.assertEqual(self.save_details(use="unspecified", adult_permission=False).status_code, 422)
