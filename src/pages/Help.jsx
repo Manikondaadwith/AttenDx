@@ -2,7 +2,7 @@ import { CircleHelp, Mail } from "lucide-react";
 import "../components/workspace-tour.css";
 
 // Add further author addresses here when the team approves them for publication.
-const contacts = [["Sai Adwith Manikonda","manikondaadwith6@gmail.com"],["Manideep Kakunuru","manideepkakunuru@gmail.com"],["Sai Dhanush Gupta","saidhanushgupta@gmail.com"],["Varun","varun20610@gmail.com"]];
+const contacts = [["Sai Adwith Manikonda","manikondaadwith6@gmail.com"],["Manideep Kakunuru","manideepkakunuru@gmail.com"],["Sai Dhanush Gupta","saidhanushgupta@gmail.com"],["Varun","varun20610@gmail.com"],["Sanjay","szsana17@gmail.com"]];
 export default function Help() {
   return <div className="page-content ad-contact-page">
     <section className="ad-contact-card" aria-labelledby="ad-contact-title">
