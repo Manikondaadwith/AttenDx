@@ -97,13 +97,6 @@ async def handle_pilot(request, call_next, *, stable_signing_configured):
                     return JSONResponse(result,headers={"Cache-Control":"no-store"})
                 except HTTPException as exc:
                     return error(exc.status_code,exc.detail)
-            if assessment and key[0].endswith('/original-source'):
-                from original_source_api import import_source
-                try:
-                    result=await run_in_threadpool(import_source,key[0].split('/')[3],parsed,app_auth[0])
-                    return JSONResponse(result,headers={'Cache-Control':'no-store'})
-                except HTTPException as exc:
-                    return error(exc.status_code,exc.detail)
             response=await call_next(request)
         except Exception as exc:
             if assessment:

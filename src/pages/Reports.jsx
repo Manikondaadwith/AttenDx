@@ -1,9 +1,10 @@
 import { Download, FileText, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { downloadCognitiveReport, prefetchAnalysisReport } from "../services/participantRepository.js";
+import { retryCognitiveEmail } from "../services/participantRepository.js";
 import Analysis, { downloadSavedReport, emailStatusLabel } from "./Analysis.jsx";
 
-export default function Reports({ reports = [], cognitiveSessions = [], onOpenReport, onOpenCognitive }) {
+export default function Reports({ reports = [], cognitiveSessions = [], onOpenReport, onOpenCognitive, onCognitiveEmailRetried }) {
   const [query, setQuery] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -31,6 +32,17 @@ export default function Reports({ reports = [], cognitiveSessions = [], onOpenRe
     catch (error) {setDownloadError(error.message);}
     finally {setDownloading(null);}
   }
+  const [retryingEmail, setRetryingEmail] = useState(null);
+  async function retryEmail(id) {
+    if (retryingEmail) return;
+    setRetryingEmail(id);
+    setDownloadError("");
+    try {
+      await retryCognitiveEmail(id);
+      await onCognitiveEmailRetried?.(id);
+    } catch (error) { setDownloadError(error.message); }
+    finally { setRetryingEmail(null); }
+  }
   if (selected) return <Analysis reportId={selected.report_id || selected.id} onBack={() => setSelected(null)} />;
   const openReport = (item) => onOpenReport ? onOpenReport(item.report_id || item.id) : setSelected(item);
   return <div className="page-content history-page rv-history"><header className="history-heading"><div><h2>Saved reports</h2><p>Reopen a session report or download its PDF.</p></div><span className="history-count">{filtered.length} {filtered.length === 1 ? "report" : "reports"}</span></header>
@@ -41,6 +53,8 @@ export default function Reports({ reports = [], cognitiveSessions = [], onOpenRe
       <h3>Cognitive assessments</h3>
       <ul>{cognitiveSessions.map(item=><li key={item.session_id}>
         <div><strong>{item.session_id}</strong><p>{item.behavioral.completed_at ? new Date(item.behavioral.completed_at).toLocaleDateString() : "Completion date unavailable"} · Descriptive results{item.analysis_job?.kind==="cognitive_mail" ? ` · ${emailStatusLabel(item.analysis_job.email_status)||"Email pending"}` : ""}</p></div>
+        {item.analysis_job?.kind === "cognitive_mail" && item.analysis_job.email_status === "failed" &&
+          <button className="text-button" disabled={Boolean(retryingEmail)} onClick={()=>retryEmail(item.session_id)}>Retry email</button>}
         <button className="text-button" onClick={()=>onOpenCognitive(item.session_id)}>View report</button>
         <button className="text-button" disabled={Boolean(downloading)} onClick={()=>downloadCognitive(item.session_id)}><Download size={14}/> PDF</button>
       </li>)}</ul>

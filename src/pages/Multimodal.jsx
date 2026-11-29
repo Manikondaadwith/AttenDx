@@ -3,7 +3,6 @@ import { Activity, Brain, Scan, ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, 
 import { EEGArt, MRIArt, CognitiveArt } from "../components/MultimodalArt.jsx";
 import ConvergenceSculpture from "../components/ConvergenceSculpture.jsx";
 import { uploadResearchFileWithProgress } from "../api.js";
-import { pilotAssessmentUrl } from "../services/pilotAssessmentUrl.js";
 import { usesVercelGateway } from "../services/apiUrl.js";
 // ATTENDX_ORIGINAL_SOURCE_V1
 import {
@@ -93,7 +92,7 @@ function DetailsForm({ previous, onSave, busy, heading, autoReportEmail }) {
 
   return <form onSubmit={event => {
     event.preventDefault();
-    if (valid && !busy) onSave({ ...fields, age:Number(fields.age), sex_male:Number(fields.sex_male), auto_report_email:autoReportEmail && fields.subject==="self" && !minor });
+    if (valid && !busy) onSave({ ...fields, age:Number(fields.age), sex_male:Number(fields.sex_male), auto_report_email:autoReportEmail });
   }}>
     <h2 ref={heading} tabIndex={-1}>A few details.</h2>
     <p className="amfn-description">Before combining EEG, MRI and cognitive measurements, tell us about the individual being assessed.</p>
@@ -120,11 +119,11 @@ function DetailsForm({ previous, onSave, busy, heading, autoReportEmail }) {
       <div className="amfn-permission">
         <h3>Permission to proceed</h3>
         <p>AttenDx stores assessment files and task results with this analysis for research use. Participation is voluntary.</p>
-        {fields.subject==="self" && !minor && autoReportEmail && <p>Your completed PDF will automatically be emailed to your verified account. You can disable this for new assessments in Account Settings.</p>}
+        {autoReportEmail && <p>Your verified account will receive the completed report by email. For minors and other participants, email contains a secure sign-in link. You can disable automatic email in Account Settings.</p>}
         <details>
           <summary>Read consent and data information <ArrowDown size={13} aria-hidden="true"/></summary>
           <p>Follow the approved consent or data-use procedure that applies to your project and keep its records separately. This form records your confirmation. Participants can stop at any time. Research outputs do not establish a diagnosis.</p>
-          <p>Recordings and task measurements are stored with this account. Amoeba does not receive these files or measurements. For adult self-assessments, the completed PDF is automatically emailed to your verified account if automatic email is enabled in Account Settings. You can turn delivery off before analysis. For other participants, report email requires separate authorization.</p>
+          <p>Recordings and task measurements are stored with this account. Amoeba does not receive these files or measurements. If automatic email is enabled in Account Settings, the verified account receives a report notification. Adult self-assessments may receive a PDF attachment; authorized assessments of other participants and minors receive an account-protected link. You can turn delivery off before analysis.</p>
         </details>
         {minor ? <>
           {permission("guardian_permission","A parent or legal guardian gave permission under the applicable procedure.")}
@@ -272,6 +271,7 @@ function DeliveryNote({ job, onRetry, busy }) {
     sending:"Sending your report to your email…",
     sent:job.email_delivery === "pdf_attachment" ? "Report PDF sent to your email." : "Report access link sent to your email.",
     failed:"Unable to send report email.",
+    delivery_uncertain:"Delivery unconfirmed. Check your inbox.",
   }[job.email_status];
   return copy && <p className="amfn-delivery-note" role="status"><Mail size={15} aria-hidden="true"/>{copy}
     {job.email_status==="failed" && <button className="amfn-link" type="button" disabled={busy} onClick={onRetry}>Retry</button>}
@@ -338,7 +338,6 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
   const pending = useRef(false);
   // ATTENDX_REVIEWER_DEMO_V1
   const handledAutoRequest = useRef(null);
-  const resumedDemo = useRef(null);
   const [startRequested, setStartRequested] = useState(false);
   const transfer = useRef(null);
   
@@ -402,35 +401,17 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
     finally { pending.current=false; setBusy(false); }
   }
 
-  async function importOriginal(file) {
-    if (!file) return;
-    return perform(async()=>{
-      if(file.size>32768) throw new Error("Choose a participant-only source JSON, not a full cohort export.");
-      const body=JSON.parse(await file.text());
-      if(!window.confirm("Confirm these are original HBN measurements for the same participant and visit, and this cloud processing is authorized.")) return;
-      body.confirmed=true;
-      const response=await fetch(pilotAssessmentUrl(`/api/multimodal/${encodeURIComponent(id)}/original-source`),{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${localStorage.getItem("attendx-auth-token")}`},body:JSON.stringify(body)});
-      const result=await response.json();
-      if(!response.ok) throw new Error(typeof result.detail==="string" ? result.detail : "Original source import failed.");
-      setData(result);go(null);setStartRequested(true);
-    });
-  }
   function startAnalysis() {
     return perform(async()=>{
       if (!data?.can_begin || data.session_id!==id) throw new Error("The analysis is not ready to start.");
       focusNext.current=true;
-      if(data.details?.subject==="self"&&data.details.age>=18&&data.email_available){
-        const desired=autoReportEmail?(data.email_attachment_available?"pdf_attachment":"secure_link"):"disabled";
-        if(data.email_delivery!==desired)await saveReportDelivery(id,desired);
-      }
       onJob(await beginMultimodal(id));
     });
   }
 
   useEffect(()=>{
     const taskRequest = autoStartRequest && handledAutoRequest.current!==autoStartRequest;
-    const resumeSaved = usesVercelGateway && Boolean(data?.can_begin && data?.cognition_recorded && resumedDemo.current!==id);
-    const decision = autoAnalysisDecision({requested:taskRequest || startRequested || resumeSaved, loading:loading||refreshing||historyLoading, stage, data, id, job, busy:busy || pending.current});
+    const decision = autoAnalysisDecision({requested:taskRequest || startRequested, loading:loading||refreshing||historyLoading, stage, data, id, job, busy:busy || pending.current});
     if (decision==="wait") return;
     if (taskRequest) {
       handledAutoRequest.current=autoStartRequest;
@@ -438,7 +419,6 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
     }
     if (startRequested) setStartRequested(false);
     if (decision==="submit") {
-      resumedDemo.current=id;
       void startAnalysis();
     }
   },[autoStartRequest,startRequested,loading,refreshing,historyLoading,stage,data,id,job,busy]);
@@ -502,6 +482,19 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
     });
   }
 
+  const emailOptions = data?.details && data.email_available && !job && <details className="amfn-helper">
+          <summary>Email delivery</summary>
+          <label>Send this report
+            <select value={data.email_delivery} disabled={busy||refreshing}
+              onChange={event=>{const mode=event.target.value;void perform(async()=>setData(await saveReportDelivery(id,mode)));}}>
+              <option value="disabled">Off</option>
+              <option value="secure_link">Secure sign-in link</option>
+              {data.details.subject==="self" && data.details.age>=18 && data.email_attachment_available &&
+                <option value="pdf_attachment">PDF attachment</option>}
+            </select>
+          </label>
+        </details>;
+
   return <div className="amfn-page">
     <header className="amfn-intro">
       <p className="amfn-kicker">Combined measurements</p>
@@ -526,7 +519,6 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
           <ul id="amfn-readiness" className="amfn-blockers">{data.blockers.map((blocker,index)=><li key={index}>{blocker}</li>)}</ul>
           <div className="amfn-ready-actions">
             <button type="button" className="amfn-link" onClick={()=>go("cognition")} disabled={busy||refreshing}>Choose cognitive source</button>
-            {usesVercelGateway && <label className="amfn-link">Import original HBN source JSON <input type="file" accept=".json,application/json" disabled={busy} onChange={event=>{const file=event.target.files?.[0];event.target.value="";void importOriginal(file);}}/></label>}
             <button type="button" className="amfn-link" onClick={()=>go("eeg")} disabled={busy||refreshing}>Edit recordings</button>
             <MultimodalAction disabled={busy} onClick={()=>{setLoading(true);setStartRequested(true);setRetry(value=>value+1);}}>Check again</MultimodalAction>
           </div>
@@ -534,6 +526,7 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
           <p role="status" className="amfn-description">{busy ? "Submitting the saved measurements to the analysis service." : "Your saved inputs are ready for the analysis service."}</p>
           {!busy && !startRequested && !(autoStartRequest && handledAutoRequest.current!==autoStartRequest) && <MultimodalAction disabled={refreshing||historyLoading} onClick={startAnalysis}>{error ? "Retry analysis" : "Resume analysis"}</MultimodalAction>}
         </>}
+        {emailOptions}
         {error && <p className="amfn-error" role="alert">{error}</p>}
       </section> : visual ? <>
         <Convergence visual={visual} data={data} job={job || data.job} heading={heading} busy={busy||refreshing} jobError={jobError}
@@ -541,6 +534,7 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
           onHistory={onHistory} onStartNew={onStartNew} onOpenReport={onOpenReport} onRetry={()=>perform(async()=>{await retryMultimodalEmail(id);onSessionChanged(id);})}/>
         {error && <p className="amfn-wide-error amfn-error" role="alert">{error}</p>}
       </> : <>
+        {emailOptions}
         <ModalityJourney stage={current} data={data}/>
         <section className="amfn-card">
           <div key={current} className="amfn-card-stage">

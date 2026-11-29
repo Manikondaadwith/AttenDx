@@ -122,7 +122,7 @@ function BehavioralReport({ behavioral }) {
 }
 
 export function emailStatusLabel(status) {
-  return { pending: "Email queued", sending: "Sending email", sent: "Email sent", failed: "Email could not be sent" }[status];
+  return { pending: "Email queued", sending: "Sending email", sent: "Email sent", failed: "Email could not be sent", delivery_uncertain: "Delivery unconfirmed. Check your inbox." }[status];
 }
 
 function AcquiredData({ report }) {

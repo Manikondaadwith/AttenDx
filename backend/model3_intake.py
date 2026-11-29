@@ -66,6 +66,7 @@ def available_sources(conn, session, assets):
     eligible_ids = {row["source_id"] for row in reusable}
     compatible = {row["source_id"]: dict(row) for row in live
                   if not row["source_id"].startswith(PREFIX)
+                  and json.loads(row["association_json"]).get("operator_reference") != "Authenticated owner attestation"
                   and (row["issuer"] is None or row["source_id"] in eligible_ids)}
     for row in reusable:
         compatible.setdefault(row["source_id"], {**dict(row), "site_acquisition": row["acquisition"], "association_json": "{}", "selected": 0})
@@ -98,16 +99,19 @@ def scientific_inputs(conn, session):
         blockers.append(error)
     snapshot = None
     if not blockers:
+        behavior = json.loads(source["record_json"])
+        evidence = {**json.loads(source["evidence_json"]), **json.loads(source["association_json"]),
+                    "assessment_date": source["assessment_date"]}
+        historical = bool(source["issuer"] and behavior.get("score_provenance", {}).get("source_mode")
+                          == "historical_hbn_participant_v1")
         snapshot = {
             "session_id": session["session_id"], "participant_id": session["participant_id"],
             "session_date": session["session_date"], "assets": assets,
-            "age": details["age"], "sex_male": details["sex_male"],
+            "age": behavior["age"] if historical else details["age"], "sex_male": details["sex_male"],
             "site_acquisition": source["site_acquisition"],
             "behavior_source_id": source["source_id"],
             "cognitive_pdf_reference": {"kind": "verified_source_pdf", "source_id": source["source_id"]} if source["pdf_sha256"] or source["issued_pdf_sha256"] or source.get("pdf_available") else None,
-            "behavior": json.loads(source["record_json"]),
-            "behavior_evidence": {**json.loads(source["evidence_json"]), **json.loads(source["association_json"]),
-                                  "assessment_date": source["assessment_date"]},
+            "behavior": behavior, "behavior_evidence": evidence,
         }
     return blockers, sources, source, snapshot
 

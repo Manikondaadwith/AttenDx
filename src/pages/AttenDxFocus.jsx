@@ -214,7 +214,10 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
     try {
       const id=nextRecord?.assessment_session_id || parent?.session_id;
       if (nextRecord && !run.current?.saved) {
-        await saveFocusAttempt(nextRecord);
+        const saved = await saveFocusAttempt(nextRecord);
+        if (saved.task_summaries && mounted.current) {
+          setRecord({...nextRecord, data: {...nextRecord.data, task_summaries: saved.task_summaries}});
+        }
         if (run.current) {run.current.saved=true;run.current.release?.();}
         void refreshDrafts();
         onSaved?.(id);
@@ -591,7 +594,7 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
       <StimulusArt/>
     </section>
     <p className="focus-detail">Research use only. Results and trial responses are saved to your account.</p>
-    {!linked && <p className="focus-detail"> {minor ? "A guardian must manage this assessment. The report is saved in the account; automatic email and cross-assessment reuse are not enabled for minors." : "Starting confirms you are taking the assessment yourself and agree to take part."} {!minor && autoReportEmail ? " Your completed PDF is automatically emailed to your verified account. Attachments may be retained or forwarded; use a private account." : !minor ? " Automatic report email is off for new assessments in this browser." : ""}</p>}
+    {!linked && <p className="focus-detail"> {minor ? "A guardian must manage this assessment. The report is saved in the account; cross-assessment reuse is restricted for minors." : "Starting confirms you are taking the assessment yourself and agree to take part."} {autoReportEmail ? (minor ? " A secure sign-in link to the report is emailed to your verified account." : " Your completed report is automatically emailed to your verified account. Attachments may be retained or forwarded; use a private account.") : " Automatic report email is off for new assessments in this browser."}</p>}
     {linked && phase!=="results" && <button className="focus-link" onClick={onDone}>Back to analysis</button>}
     {phase!=="results" && error && <p role="alert">{error}</p>}
     {!linked && <InProgress entries={drafts} onContinue={entry=>{

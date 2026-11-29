@@ -34,3 +34,20 @@ test("the weave deforms and only the complete target reveals a report", () => {
   for (let i=0;i<200;i++) current=interpolateFusion(current,FUSION_STATES.complete,16);
   assert.deepEqual(current,FUSION_STATES.complete);
 });
+
+test("viewing ready saved measurements waits for deliberate submission", async () => {
+  const { autoAnalysisDecision } = await import("./multimodalState.js");
+  const ready = {session_id:"fixture", details:{age:21}, assets:[{modality:"eeg"},{modality:"mri"}], can_begin:true};
+  const state = {requested:false, data:ready, id:ready.session_id};
+  assert.equal(autoAnalysisDecision(state), "wait");
+  assert.equal(autoAnalysisDecision({...state, requested:true}), "submit");
+  assert.equal(autoAnalysisDecision({...state, requested:true, job:{status:"queued"}}), "stop");
+});
+
+test("both cognitive gateway operations preserve the intended policy", async () => {
+  const { classify } = await import("../../api/assessment.js");
+  assert.equal(classify("POST", "/api/multimodal/fixture/original-source"), null);
+  assert.equal(classify("POST", "/api/multimodal/fixture/cognitive-pdf-import").kind, "json");
+  assert.equal(classify("POST", "/api/assessment-sessions/fixture/cognitive-email/retry").limit, 0);
+  assert.equal(classify("GET", "/api/assessment-sessions/fixture/cognitive-email/retry"), null);
+});

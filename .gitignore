@@ -50,3 +50,6 @@ tmp/
 .vscode/*.local.json
 .idea/
 .vscode/
+
+# Local pre-release backups
+*.before-*

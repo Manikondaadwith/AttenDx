@@ -21,13 +21,17 @@ class AccountAccessTests(unittest.TestCase):
     def assert_status(self,status,fn,*args):
         with self.assertRaises(HTTPException) as e:fn(*args)
         self.assertEqual(e.exception.status_code,status)
-    def test_minor_requires_all_three_permission_fields_and_no_email(self):
+    def test_minor_requires_all_three_permission_fields_and_preserves_email_choice(self):
         args=dict(analysis_type='cognitive',cognitive_acknowledged=True,cognitive_age=15,auto_report_email=True)
         for partial in ({},{'guardian_acknowledged':True},{'guardian_acknowledged':True,'child_assent':True}):
             self.assert_status(422,participants.create_workspace_analysis,participants.AnalysisCreate(**args,**partial),self.header)
         result=participants.create_workspace_analysis(participants.AnalysisCreate(**args,guardian_acknowledged=True,child_assent=True,authorized_use=True),self.header)
-        self.assertEqual(result['consent_status'],'acknowledged');self.assertEqual(result['consent']['age_group'],'minor');self.assertFalse(result['consent']['auto_report_email']);self.assertFalse(result['consent']['adult_acknowledged'])
+        self.assertEqual(result['consent_status'],'acknowledged');self.assertEqual(result['consent']['age_group'],'minor');self.assertTrue(result['consent']['auto_report_email']);self.assertFalse(result['consent']['adult_acknowledged'])
         self.assertEqual(result['consent']['cognitive_age'],15)
+        disabled = participants.create_workspace_analysis(participants.AnalysisCreate(
+            **(args | {"auto_report_email": False}), guardian_acknowledged=True, child_assent=True,
+            authorized_use=True), self.header)
+        self.assertFalse(disabled["consent"]["auto_report_email"])
         req=focus_checkpoints.StartRequest(assessment_id=result['session_id'],protocol_version='attendx-focus-research-v3',claim_new=True)
         self.assert_status(404,focus_checkpoints.start_checkpoint,req,self.other)
         self.assertTrue(focus_checkpoints.start_checkpoint(req,self.header)['created'])

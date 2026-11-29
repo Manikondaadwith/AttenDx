@@ -124,11 +124,11 @@ class MultimodalTests(unittest.TestCase):
         import time
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-        from compatible_pdf import bundle_binding, encode, sign_pdf
+        from compatible_pdf import HISTORICAL_ISSUER, HISTORICAL_MODE, bundle_binding, encode, sign_pdf
         from model3_intake import recording_assets
         from report_pdf import render_pdf
 
-        self.assertEqual(self.save_details().status_code, 200)
+        self.assertEqual(self.save_details(age=21).status_code, 200)
         self.fixture_recordings()
         with closing(auth.db()) as conn:
             session = conn.execute("SELECT * FROM assessment_sessions WHERE session_id=?", (self.session_id,)).fetchone()
@@ -136,10 +136,10 @@ class MultimodalTests(unittest.TestCase):
         key = Ed25519PrivateKey.generate()
         public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         trials = [{"outcome": "hit", "rt": 510}] * 12 + [{"outcome": "correct rejection", "rt": None}] * 28
-        claims = {"issuer": "fixture", "audience": "fixture-audience", "owner_user_id": "owner",
-                  "sex_male": 0, "recordings": bundle_binding(assets), "visit_verified": True,
+        claims = {"issuer": HISTORICAL_ISSUER, "audience": "fixture-audience", "owner_user_id": "owner",
+                  "sex_male": 0, "recordings": bundle_binding(assets), "visit_verified": False, "source_mode": HISTORICAL_MODE, "same_participant_verified": True,
                   "nih_score_kind": "hbn_release_nih7_age_adjusted",
-                  "research_use_authorized": True, "assessment_date": "2025-01-01",
+                  "research_use_authorized": True, "assessment_date": None,
                   "expires_at": int(time.time())+600, "mri_site_acquisition": "HBNsiteRU|HCP",
                   "saat_reference": "fixture-SAAT", "nih_reference": "fixture-NIH", "association_reference": "fixture visit",
                   "behavior": {"protocol": "HBN_ACE_SAAT", "rt_representation": "original_HBN_source", "age":21.5,
@@ -149,7 +149,7 @@ class MultimodalTests(unittest.TestCase):
         pdf = sign_pdf(raw_pdf, claims, key)
         route = self.path + "/cognitive-report"
         with patch.dict(os.environ, {"ATTENDX_MODEL3_AUDIENCE": "fixture-audience",
-                                    "ATTENDX_MODEL3_ISSUER_KEYS": json.dumps({"fixture": encode(public).decode()})}):
+                                    "ATTENDX_MODEL3_ISSUER_KEYS": json.dumps({HISTORICAL_ISSUER: encode(public).decode()})}):
             for bad in (sign_pdf(raw_pdf, dict(claims, owner_user_id="other"), key),
                         sign_pdf(raw_pdf, dict(claims, recordings={}), key),
                         sign_pdf(raw_pdf, dict(claims, nih_score_kind="browser_flanker_accuracy"), key),
@@ -162,7 +162,62 @@ class MultimodalTests(unittest.TestCase):
             self.assertEqual(self.client.get(export, headers=self.owner).content,pdf)
             self.assertEqual(self.client.get(export, headers=self.other).status_code,404)
             self.assertEqual(self.client.post(self.path+"/cognitive-history/"+entry["source_id"],headers=self.owner).status_code,200)
+            from model3_intake import scientific_inputs
+            with closing(auth.db()) as conn, conn, patch("model3_intake.runtime_blocker", return_value=None):
+                saved = conn.execute("SELECT * FROM assessment_sessions WHERE session_id=?", (self.session_id,)).fetchone()
+                snapshot = scientific_inputs(conn, saved)[3]
+                self.assertEqual(conn.execute("SELECT age FROM multimodal_intake WHERE session_id=?", (self.session_id,)).fetchone()[0], 21)
+                self.assertEqual(snapshot["age"], 21.5)
+                self.assertEqual(snapshot["behavior_evidence"]["entered_age_years"], 21)
+                self.assertFalse(snapshot["behavior_evidence"]["acquisition_age_verified"])
+            with patch("model3_intake.runtime_blocker", return_value=None), patch("scientific_worker.run_scientific", return_value={"report_type":"amfn_model3","decision":"NoDX"}):
+                self.assertEqual(self.client.post(f"/api/analysis-sessions/{self.session_id}", headers=self.owner).status_code, 202)
+                with closing(auth.db()) as conn:
+                    self.assertTrue(report_jobs.run_next(conn))
+            with patch("compatible_pdf.time.time", return_value=claims["expires_at"]+1):
+                self.assertEqual(self.client.get(export, headers=self.owner).content, pdf)
+                self.assertEqual(self.client.get(export, headers=self.other).status_code, 404)
+                from compatible_pdf import reusable_sources
+                from multimodal import intake
+                with closing(auth.db()) as conn:
+                    self.assertEqual(reusable_sources(conn, saved, assets, intake(conn, self.session_id)), [])
+                with patch.dict("os.environ", {"ATTENDX_MODEL3_ISSUER_KEYS":"{}"}):
+                    self.assertEqual(self.client.get(export, headers=self.owner).status_code, 422)
         self.assertFalse(self.client.get(self.path,headers=self.owner).json()["cognition_compatible"])
+
+    def test_unverified_original_source_never_becomes_eligible(self):
+        self.assertEqual(self.save_details().status_code, 200)
+        eeg, mri = self.fixture_recordings()
+        self.assertEqual(self.client.post(self.path + "/original-source", headers=self.owner, json={}).status_code, 404)
+        trials = [{"outcome": "hit", "rt": 510}] * 12 + [{"outcome": "correct rejection", "rt": None}] * 28
+        manifest = {
+            "eeg_asset_id": eeg["asset_id"], "mri_asset_id": mri["asset_id"],
+            "mri_site_acquisition": "HBNsiteRU|HCP", "operator_reference": "Authenticated owner attestation",
+            "association_reference": "fixture", "acquisition_reference": "fixture",
+            "same_participant_confirmed": True, "same_visit_confirmed": True, "authorized_use_confirmed": True,
+            "assessment_date": "2025-01-01", "saat_reference": "fixture", "nih_reference": "fixture",
+            "behavior": {"age": 21.5, "NIH7_Flanker": 100, "NIH7_Card": 100, "protocol": "HBN_ACE_SAAT",
+                         "rt_representation": "original_HBN_source", "sustained": trials, "impulsive": trials},
+        }
+        with closing(auth.db()) as conn, conn:
+            source = register(conn, self.session_id, manifest)
+        self.assertEqual(self.client.post(self.path + "/cognitive-history/" + source, headers=self.owner).status_code, 404)
+        self.assertFalse(self.client.get(self.path, headers=self.owner).json()["cognition_compatible"])
+        with closing(auth.db()) as conn, conn:
+            legacy = json.dumps({"behavior_evidence":{"operator_reference":"Authenticated owner attestation"}})
+            conn.execute("""INSERT INTO report_jobs(job_id,session_id,owner_user_id,fingerprint,inputs_json,created_at,kind)
+                VALUES ('legacy-job',?,'owner','legacy',?,'1','multimodal')""", (self.session_id, legacy))
+        with closing(auth.db()) as conn, patch("scientific_worker.run_scientific") as run:
+            self.assertTrue(report_jobs.run_next(conn))
+            run.assert_not_called()
+            self.assertEqual(conn.execute("SELECT status FROM report_jobs WHERE job_id='legacy-job'").fetchone()[0], "failed")
+
+    def test_explicit_delivery_opt_out_survives_details_save(self):
+        with patch.dict("os.environ", {"ATTENDX_ALLOW_GMAIL_REPORT_ATTACHMENTS": "true"}):
+            self.assertEqual(self.save_details().json()["email_delivery"], "pdf_attachment")
+            response = self.client.put(self.path+"/delivery", headers=self.owner, json={"mode":"disabled"})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(self.save_details().json()["email_delivery"], "disabled")
 
     def test_visual_artifacts_are_account_scoped(self):
         import os
@@ -447,6 +502,12 @@ class MultimodalTests(unittest.TestCase):
         for endpoint in (f"/api/reports/{report_id}",f"/api/reports/{report_id}/pdf","/api/analysis-jobs/job"):
             self.assertEqual(self.client.get(endpoint,headers=self.other).status_code,404)
         self.assertEqual(self.client.get("/api/analysis-jobs/job",headers=self.owner).json()["email_status"],"sent")
+        with closing(auth.db()) as db, patch.object(report_jobs, "send_email") as send:
+            db.execute("UPDATE report_jobs SET email_status='sending',next_email_at=0 WHERE job_id='job'")
+            db.commit()
+            self.assertFalse(report_jobs.deliver_next(db))
+            send.assert_not_called()
+        self.assertEqual(self.client.get("/api/analysis-jobs/job",headers=self.owner).json()["email_status"],"delivery_uncertain")
 
     def test_pdf_delivery_requires_explicit_attachment_preference(self):
         self.assertEqual(self.save_details().status_code, 200)

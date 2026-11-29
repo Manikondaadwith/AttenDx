@@ -1,4 +1,4 @@
-"""Private API staging: real FastAPI routes, no external user writes or report jobs."""
+"""Private AttenDx gateway and runtime diagnostics."""
 import spaces  # before any scientific imports
 import os
 import sys
@@ -42,7 +42,8 @@ from main import app as api
 from auth import db
 
 # Check real API behavior locally, before installing the external staging guard.
-with TestClient(api) as c:
+# Do not launch a queue against the diagnostic database.
+with closing(TestClient(api)) as c:
     assert c.get('/api/health').status_code == 200
     assert c.get('/api/participants').status_code in (401,403)
     assert c.get('/api/auth/session').status_code in (401,403)
@@ -63,15 +64,12 @@ def home():
     return RedirectResponse('/diagnostics/')
 
 from pilot_gateway import handle_pilot
-from report_jobs import start_worker, stop_worker
+from report_jobs import email_worker_running, start_worker, stop_worker
 from turso_adapter import Connection, probe_factory
-from model3_intake import infrastructure_blocker, runtime_blocker
+from model3_intake import runtime_blocker
 
 @outer.on_event('startup')
 def start_cloud_queue():
-    if infrastructure_blocker():
-        print('ATTENDX_REPORT_QUEUE_NOT_READY', infrastructure_blocker(), flush=True)
-        return
     scope=probe_factory.set(Connection)
     try:
         start_worker()
@@ -110,7 +108,9 @@ def gateway_check():
 def deployment_check():
     return {'status':'PASS','api_paths':len(paths),'database_tables':len(tables),
             'unauthenticated_access_checks':'PASS','report_worker_enabled':runtime_blocker() is None,
-            'persistent_storage':False,'external_writes_enabled':False}
+            'persistent_storage_mounted':os.path.ismount('/data'),
+            'recording_uploads_enabled':__import__('recording_uploads').enabled(),
+            'email_worker_running':email_worker_running(), 'diagnostic_mode':'read_only'}
 
 # Preserve the previously verified synthetic model test and GPU availability.
 def model_probe():

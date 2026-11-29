@@ -172,7 +172,7 @@ def create_workspace_analysis(request: AnalysisCreate, authorization: str | None
                 if minor:
                     permission = {"consent_version":"attendx-focus-minor-v1", "age_group":"minor", "adult_acknowledged":False,
                                   "guardian_acknowledged":True, "child_assent":"yes", "authorized_use":True,
-                                  "cognitive_age":request.cognitive_age, "auto_report_email":False}
+                                  "cognitive_age":request.cognitive_age, "auto_report_email":request.auto_report_email}
                 elif request.cognitive_age is not None:
                     permission.update(consent_version="attendx-focus-self-v2", cognitive_age=request.cognitive_age)
                 conn.execute("""UPDATE assessment_sessions SET consent_status='acknowledged',
@@ -354,6 +354,86 @@ def list_classification_reports(authorization: str | None = Header(default=None)
         conn.close()
 
 
+@router.post("/api/assessment-sessions/{session_id}/cognitive-email/retry")
+def retry_cognitive_email(session_id: str, authorization: str | None = Header(default=None)):
+    owner = current_user(authorization)["user_id"]
+    from cognitive_mail import retry_failed_cognitive_mail
+    retry_failed_cognitive_mail(session_id, owner)
+    return {"status": "pending"}
+
+
+def enrich_original_nih_display(conn, row, report_id, report):
+    """Display the original scores from this report's immutable, owner-scoped job.
+
+    No scoring, database mutation, or inference rerun. Browser proxies and
+    experimental NIH estimates are not original NIH measurements.
+    """
+    import math
+    if (report.get("report_type") != "amfn_model3"
+            or report.get("inference_status") != "completed"
+            or report.get("simulated") is not False
+            or report.get("experimental_demo") is True
+            or (report.get("behavior_score_provenance") or {}).get("kind") != "original_hbn_nih7"
+            or not report.get("behavior_source_id")):
+        return report
+    cog = report.get("cognition") or {}
+    if not isinstance(cog, dict):
+        return report
+    # Retrieve only the completed job that generated this owned report.
+    job = conn.execute("""SELECT inputs_json FROM report_jobs
+        WHERE report_id=? AND owner_user_id=? AND session_id=?
+        AND status='completed' AND kind='multimodal'""",
+        (report_id, row["owner_user_id"], row["session_id"])).fetchone()
+    if not job:
+        return report
+    try:
+        snapshot = json.loads(job["inputs_json"])
+        if (snapshot.get("session_id") != row["session_id"]
+                or snapshot.get("behavior_source_id") != report["behavior_source_id"]
+                or snapshot.get("participant_id") != report.get("participant_id")):
+            return report
+        if (snapshot.get("behavior_evidence") or {}).get("operator_reference") == "Authenticated owner attestation":
+            provenance = "Owner-attested measurements. Original-source verification is unavailable."
+            cognition = dict(cog)
+            for task in ("focus", "flexibility"):
+                if block := cognition.get(task):
+                    metrics = [[f"Reported {name}" if name.startswith("NIH7 ") else name,
+                                "Owner attestation" if name == "Source" else value]
+                               for name, value in block.get("metrics", [])]
+                    cognition[task] = {**block, "metrics": metrics}
+            return {**report, "behavior_score_provenance": {"kind": "owner_attested_unverified"},
+                    "cognition": {**cognition, "provenance": provenance},
+                    "limitations": [*(report.get("limitations") or []), provenance]}
+        if all((cog.get(task) or {}).get("metrics") for task in ("focus", "flexibility")):
+            return report
+        behavior = snapshot["behavior"]
+        if (behavior.get("protocol") != "HBN_ACE_SAAT"
+                or behavior.get("rt_representation") != "original_HBN_source"
+                or (behavior.get("score_provenance") or {}).get("kind", "original_hbn_nih7") != "original_hbn_nih7"):
+            return report
+        scores = (behavior["NIH7_Flanker"], behavior["NIH7_Card"])
+        if not all(type(v) in (int, float) and math.isfinite(v) and v > 0 for v in scores):
+            return report
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+        return report
+    # Render the release values as scores, never as percentages or invented trial data.
+    cognition = dict(cog)
+    for task, label, value in (("focus", "NIH7 Flanker score", scores[0]),
+                               ("flexibility", "NIH7 Card Sort score", scores[1])):
+        block = cognition.get(task) or {}
+        if not block.get("metrics"):
+            # Original score releases do not contain browser trial events.
+            common = ["Accuracy", "Median correct reaction time", "Scored trials", "Omissions"]
+            specific = (["Matching flankers", "Conflicting flankers", "Flanker reaction time difference"]
+                        if task == "focus" else ["Accuracy after rule change", "Repeated rule accuracy",
+                                                  "Rule change reaction time difference", "Perseverative responses"])
+            metrics = [[label, str(value) if value % 1 else str(int(value))]]
+            metrics.extend([[name, "Not recorded in source"] for name in common + specific])
+            metrics.append(["Source", "Original HBN NIH Toolbox"])
+            cognition[task] = {**block, "metrics": metrics}
+    return {**report, "cognition": cognition}
+
+
 @router.get("/api/reports/{report_id}/pdf")
 def download_report_pdf(report_id: str, authorization: str | None = Header(default=None)):
     user = current_user(authorization)
@@ -364,7 +444,7 @@ def download_report_pdf(report_id: str, authorization: str | None = Header(defau
             WHERE r.report_id=? AND r.owner_user_id=?""", (report_id, user["user_id"])).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Report not found.")
-        report = json.loads(row["report_json"])
+        report = enrich_original_nih_display(conn, row, report_id, json.loads(row["report_json"]))
         from report_visual_api import artifact_folder
         content = render_pdf(report, row["created_at"], report_id, artifact_folder(conn,row,report))
         return Response(content, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="AttenDx-session-report.pdf"', "Cache-Control": "private, no-store"})
@@ -382,7 +462,7 @@ def get_classification_report(report_id: str, authorization: str | None = Header
             WHERE r.report_id=? AND r.owner_user_id=? AND a.status='completed'""", (report_id, user["user_id"])).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Analysis report was not found.")
-        report = json.loads(row["report_json"])
+        report = enrich_original_nih_display(conn, row, report_id, json.loads(row["report_json"]))
         report.pop("_visuals", None)
         return {"id": row["report_id"], "report_id": row["report_id"], "run_id": row["run_id"], "participant_id": row["participant_id"], "assessment_id": row["session_id"], "model_version": row["model_version"], "created_at": row["created_at"], "status": "completed", "analysis_report": True, "report": report, "job_id": row["job_id"], "email_status": row["email_status"]}
     finally:

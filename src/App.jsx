@@ -333,7 +333,7 @@ function SignedIn({account, onSignOut}) {
       : <div className="ad-consent-entry"><p className="ad-work-kicker">{id}</p><ConsentForm key={id} analysisType={active.analysis_type} onAccept={saveConsent} onDecline={saveConsent} onCancel={()=>navigate("Overview")} busy={busy}/></div>,
     "Research Brief":<EvidenceBrief embedded onBack={()=>navigate("Overview")}/>,
     "Help & guidance":<Help/>,
-    "Analysis History":<Reports reports={workspace.reports} cognitiveSessions={cognitiveSessions} onOpenCognitive={openCognitive} onOpenReport={openReport}/>,
+    "Analysis History":<Reports reports={workspace.reports} cognitiveSessions={cognitiveSessions} onOpenCognitive={openCognitive} onOpenReport={openReport} onCognitiveEmailRetried={refreshSession}/>,
     Analysis:<Analysis key={id} reportId={id} onReportLoaded={setLoadedReport} onOpenSession={()=>navigate("Overview")} onBack={()=>navigate("Analysis History")}/>,
     "Analysis progress":<div className="flow-dashboard"><section className="flow-panel flow-process"><Layers size={30}/><h2>{job?.status==="failed"?"Report needs attention":"Preparing your report"}</h2><p role="status">{pollError || job?.error || "You can close this page. Your report will appear in Analysis History when it is ready."}</p><button className="secondary-button" onClick={()=>navigate("Overview")}>Return to Overview</button></section></div>
   };

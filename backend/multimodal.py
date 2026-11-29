@@ -3,6 +3,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 import time
 from typing import Literal
 
@@ -14,7 +15,7 @@ from participants import current_user, session_summary
 from report_jobs import attachments_allowed, complete_tasks, public_app_url
 from model3_intake import COGNITION_BLOCKER, recording_assets, scientific_inputs, select_source
 from cognitive_reuse import PREFIX, decode_pdf, grant_browser_source, stored_browser_pdf, verify_browser_pdf, legacy_candidates, attest_legacy, CONFIRM_PREFIX
-from compatible_pdf import attach_signed_pdf
+from compatible_pdf import attach_signed_pdf, read_claims
 
 router = APIRouter(prefix="/api/multimodal", tags=["multimodal"])
 CONSENT_VERSION = "attendx-multimodal-permission-v1"
@@ -29,7 +30,7 @@ class Details(BaseModel):
     sex_male: Literal[0, 1]
     use: Literal["new", "existing", "unspecified"]
     adult_permission: bool = False
-    auto_report_email: bool = False
+    auto_report_email: bool = True
     guardian_permission: bool = False
     assent: bool = False
     authorized_use: bool = False
@@ -135,14 +136,17 @@ def save_details(session_id: str, body: Details, authorization: str | None = Hea
         marked_at = datetime.now(timezone.utc).isoformat()
         permission = {"consent_version": CONSENT_VERSION, "scope": "permission_attestation",
                       "age_group": "minor" if body.age < 18 else "adult", **body.model_dump(exclude={"age", "sex_male"})}
-        # Default delivery only for a newly disclosed adult self-assessment.
+        # Authorized assessments can receive an account-protected report link.
         mode = "disabled"
-        if body.auto_report_email and body.subject == "self" and body.age >= 18 and public_app_url():
-            mode = "pdf_attachment" if attachments_allowed() else "secure_link"
+        if body.auto_report_email and public_app_url():
+            mode = "pdf_attachment" if body.subject == "self" and body.age >= 18 and attachments_allowed() else "secure_link"
         conn.execute("""INSERT INTO multimodal_intake(session_id,subject,age,sex_male,use,email_delivery)
             VALUES (?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET subject=excluded.subject,age=excluded.age,
-            sex_male=excluded.sex_male,use=excluded.use,email_delivery=excluded.email_delivery,revision=revision+1""",
-            (session_id, body.subject, body.age, body.sex_male, body.use, mode))
+            sex_male=excluded.sex_male,use=excluded.use,
+            email_delivery=CASE WHEN multimodal_intake.email_delivery='pdf_attachment'
+                AND ?=0 THEN 'secure_link' ELSE multimodal_intake.email_delivery END,revision=revision+1""",
+            (session_id, body.subject, body.age, body.sex_male, body.use, mode,
+             int(body.subject == "self" and body.age >= 18 and attachments_allowed())))
         conn.execute("""UPDATE assessment_sessions SET consent_status='acknowledged',consent_recorded_at=?,
             consent_data_json=?,updated_at=? WHERE session_id=?""", (marked_at, json.dumps(permission), int(time.time()), session_id))
         return collection(conn, owned_session(conn, session_id, owner), owner)
@@ -157,8 +161,10 @@ def save_delivery(session_id: str, body: Delivery, authorization: str | None = H
         ensure_editable(conn, session)
         if body.mode != "disabled" and not public_app_url():
             raise HTTPException(409, "Secure report links are unavailable in this installation.")
-        if body.mode == "pdf_attachment" and not attachments_allowed():
-            raise HTTPException(409, "Report attachments are unavailable in this installation.")
+        if body.mode == "pdf_attachment":
+            details = intake(conn, session_id)
+            if not attachments_allowed() or not details or details["subject"] != "self" or details["age"] < 18:
+                raise HTTPException(409, "Use a secure report link for this assessment.")
         if not conn.execute("UPDATE multimodal_intake SET email_delivery=? WHERE session_id=?", (body.mode, session_id)).rowcount:
             raise HTTPException(409, "Save the analysis details first.")
         return collection(conn, session, owner)
@@ -294,15 +300,33 @@ def download_source_report(session_id: str, source_id: str, authorization: str |
     owner = current_user(authorization)["user_id"]
     with closing(db()) as conn:
         session = owned_session(conn, session_id, owner)
-        _, sources, _, _ = scientific_inputs(conn, session)
-        source = next((row for row in sources if row["source_id"] == source_id and (row["issued_pdf_sha256"] or row.get("pdf_available"))), None)
-        if not source:
+        if session["consent_status"] != "acknowledged":
             raise HTTPException(404, "This compatible cognitive PDF is unavailable.")
-        if source.get("source_kind") == "browser":
+        completed = conn.execute("""SELECT j.inputs_json FROM report_jobs j JOIN classification_reports r
+            ON r.report_id=j.report_id AND r.session_id=j.session_id AND r.owner_user_id=j.owner_user_id
+            WHERE j.session_id=? AND j.owner_user_id=? AND j.status='completed' AND j.kind='multimodal'
+            ORDER BY j.created_at DESC LIMIT 1""", (session_id, owner)).fetchone()
+        if completed:
+            snapshot = json.loads(completed["inputs_json"])
+            if (snapshot.get("session_id") != session_id or snapshot.get("participant_id") != session["participant_id"]
+                    or (snapshot.get("cognitive_pdf_reference") or {}).get("source_id") != source_id):
+                raise HTTPException(404, "This compatible cognitive PDF is unavailable.")
+        else:
+            _, sources, _, _ = scientific_inputs(conn, session)
+            if not any(s["source_id"] == source_id and (s["issued_pdf_sha256"] or s.get("pdf_available")) for s in sources):
+                raise HTTPException(404, "This compatible cognitive PDF is unavailable.")
+        if source_id.startswith(PREFIX):
             pdf = stored_browser_pdf(conn, owner, source_id.removeprefix(PREFIX))
         else:
-            pdf = conn.execute("SELECT issued_pdf FROM amfn_behavior_sources WHERE source_id=? AND owner_user_id=?",
-                               (source_id, owner)).fetchone()[0]
+            saved = conn.execute("""SELECT issued_pdf,issued_pdf_sha256 FROM amfn_behavior_sources
+                WHERE source_id=? AND owner_user_id=?""", (source_id, owner)).fetchone()
+            pdf = saved["issued_pdf"] if saved else None
+            if pdf is not None:
+                claims = read_claims(pdf, retained=bool(completed))
+                if (hashlib.sha256(pdf).hexdigest() != saved["issued_pdf_sha256"] or not claims
+                        or claims.get("owner_user_id") != owner
+                        or claims.get("audience") != os.getenv("ATTENDX_MODEL3_AUDIENCE")):
+                    raise HTTPException(404, "This compatible cognitive PDF is unavailable.")
         if pdf is None:
             raise HTTPException(404, "This compatible cognitive PDF is unavailable.")
     return Response(pdf, media_type="application/pdf",

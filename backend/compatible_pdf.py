@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import math
 import os
 import re
 import time
@@ -46,7 +47,7 @@ def sign_pdf(pdf, claims, key):
     return pdf[:index] + MARKER + proof + b"\n" + pdf[index:]
 
 
-def read_claims(pdf):
+def read_claims(pdf, *, retained=False):
     index = pdf.rfind(MARKER)
     if index < 0:
         return None
@@ -61,17 +62,54 @@ def read_claims(pdf):
         key.verify(signature, binary)
         original = pdf[:index] + pdf[end + 1:]
         if (claims["schema_version"] != 1 or claims["pdf_sha256"] != hashlib.sha256(original).hexdigest()
-                or type(claims["expires_at"]) is not int or claims["expires_at"] <= int(time.time())):
+                or type(claims["expires_at"]) is not int or (not retained and claims["expires_at"] <= int(time.time()))):
             raise ValueError("Invalid report binding")
     except (ValueError, InvalidSignature, TypeError, AttributeError, KeyError):
         raise HTTPException(422, "This report has an untrusted issuer, expired authorization, or failed integrity checks.") from None
     return claims
 
 
+HISTORICAL_ISSUER = "hbn-research-demo-v1"
+HISTORICAL_MODE = "historical_hbn_participant_v1"
+
+
+def source_date(claims):
+    """Return a stored ISO date, or empty string for explicitly undated HBN records."""
+    from datetime import date
+    if claims.get("research_use_authorized") is not True:
+        raise ValueError("Research authorization required")
+    if claims.get("source_mode") == HISTORICAL_MODE:
+        if (claims.get("issuer") != HISTORICAL_ISSUER
+                or claims.get("same_participant_verified") is not True
+                or claims.get("visit_verified") is not False
+                or "assessment_date" not in claims or claims["assessment_date"] is not None
+                or claims.get("nih_score_kind") != "hbn_release_nih7_age_adjusted"):
+            raise ValueError("Invalid historical source provenance")
+        return ""
+    if claims.get("source_mode") is not None or claims.get("visit_verified") is not True:
+        raise ValueError("Verified visit required")
+    day = date.fromisoformat(claims["assessment_date"])
+    if day > date.today():
+        raise ValueError("Future assessment date")
+    return day.isoformat()
+
+
+def source_age_matches(claims, source_age, entered_age):
+    """Ordinary reports require exact age; historical signed records may use completed years."""
+    if (type(source_age) not in (int, float) or type(entered_age) not in (int, float)
+            or not math.isfinite(source_age) or not math.isfinite(entered_age)
+            or not 0 < source_age <= 120 or not 0 <= entered_age <= 120):
+        return False
+    if source_age == entered_age:
+        return True
+    return (claims.get("source_mode") == HISTORICAL_MODE
+            and claims.get("issuer") == HISTORICAL_ISSUER
+            and entered_age == math.floor(source_age))
+
+
 def attach_signed_pdf(conn, session, owner, pdf):
     from multimodal import intake
     from register_model3_behavior import validate_record
-    from datetime import date
 
     claims = read_claims(pdf)
     if claims is None:
@@ -85,9 +123,11 @@ def attach_signed_pdf(conn, session, owner, pdf):
         if (binding is None or claims["recordings"] != binding or type(claims["sex_male"]) is not int
                 or claims["sex_male"] != details["sex_male"]):
             raise ValueError()
-        if claims["visit_verified"] is not True or claims["research_use_authorized"] is not True:
-            raise ValueError()
+        assessment_date = source_date(claims)
         provenance = {"kind":"original_hbn_nih7"}
+        if claims.get("source_mode") == HISTORICAL_MODE:
+            provenance.update({"source_mode": HISTORICAL_MODE, "visit_verified": False,
+                               "assessment_date": None})
         raw = claims["behavior"]
         if claims["nih_score_kind"] == "hbn_r11_original_computed_scores":
             from research_behavior import convert_verified_computed_source
@@ -96,14 +136,11 @@ def attach_signed_pdf(conn, session, owner, pdf):
             raise ValueError()
         behavior = validate_record(raw)
         behavior["score_provenance"] = provenance
-        if behavior["age"] != details["age"]:
+        if not source_age_matches(claims, behavior["age"], details["age"]):
             raise ValueError()
         site = claims["mri_site_acquisition"]
         declared_site = assets["mri"].get("declared_site_acquisition")
         if site not in SITE_CODES or declared_site and site != declared_site:
-            raise ValueError()
-        assessment_date = date.fromisoformat(claims["assessment_date"])
-        if assessment_date > date.today():
             raise ValueError()
         evidence = {k: claims[k] for k in ("saat_reference", "nih_reference", "association_reference")}
         if any(not isinstance(v, str) or not v.strip() or len(v) > 240 for v in evidence.values()):
@@ -111,6 +148,14 @@ def attach_signed_pdf(conn, session, owner, pdf):
     except (KeyError, TypeError, ValueError, OSError):
         raise HTTPException(422, "The signed report does not match this account, recording pair, visit or original Model 3 measurements.") from None
 
+    # The signed TSV age is the frozen recipe input, whose meaning is
+    # distinct from the age entered in collection and an age at MRI.
+    age_association = {}
+    if claims.get("source_mode") == HISTORICAL_MODE:
+        age_association = {"entered_age_years": details["age"],
+                           "source_age_years": behavior["age"],
+                           "age_source": "verified_historical_hbn_pdf",
+                           "acquisition_age_verified": False}
     digest = hashlib.sha256(pdf).hexdigest()
     prior = conn.execute("SELECT source_id FROM amfn_behavior_sources WHERE owner_user_id=? AND issued_pdf_sha256=?", (owner, digest)).fetchone()
     source_id = prior["source_id"] if prior else str(uuid4())
@@ -118,14 +163,23 @@ def attach_signed_pdf(conn, session, owner, pdf):
         conn.execute("""INSERT INTO amfn_behavior_sources
             (source_id,owner_user_id,assessment_date,record_json,evidence_json,issued_pdf,issued_pdf_sha256,
              recordings_json,encoded_sex,acquisition,issuer,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (source_id, owner, assessment_date.isoformat(), json.dumps(behavior, allow_nan=False),
-             json.dumps({**evidence, "issuer": claims["issuer"]}), pdf, digest, json.dumps(binding),
+            (source_id, owner, assessment_date, json.dumps(behavior, allow_nan=False),
+             json.dumps({**evidence, "issuer": claims["issuer"], "source_mode": claims.get("source_mode"), "visit_verified": claims["visit_verified"]}), pdf, digest, json.dumps(binding),
              details["sex_male"], site, claims["issuer"], claims["expires_at"]))
     conn.execute("""INSERT INTO amfn_behavior_grants
         (session_id,source_id,eeg_asset_id,mri_asset_id,site_acquisition,association_json)
-        VALUES (?,?,?,?,?,'{}') ON CONFLICT(session_id,source_id) DO UPDATE SET
+        VALUES (?,?,?,?,?,?) ON CONFLICT(session_id,source_id) DO UPDATE SET
         eeg_asset_id=excluded.eeg_asset_id,mri_asset_id=excluded.mri_asset_id,site_acquisition=excluded.site_acquisition""",
-        (session["session_id"], source_id, assets["eeg"]["asset_id"], assets["mri"]["asset_id"], site))
+        (session["session_id"], source_id, assets["eeg"]["asset_id"], assets["mri"]["asset_id"], site, json.dumps(age_association)))
+    if age_association:
+        # Older versions replaced intake age. Keep their original entered age
+        # if the existing grant recorded it.
+        row = conn.execute("SELECT association_json FROM amfn_behavior_grants WHERE session_id=? AND source_id=?",
+                           (session["session_id"], source_id)).fetchone()
+        previous = json.loads(row["association_json"])
+        age_association["entered_age_years"] = previous.get("entered_age_years", details["age"])
+        conn.execute("UPDATE amfn_behavior_grants SET association_json=? WHERE session_id=? AND source_id=?",
+                     (json.dumps(age_association), session["session_id"], source_id))
     return source_id
 
 
@@ -144,14 +198,17 @@ def reusable_sources(conn, session, assets, details):
         (session["owner_user_id"], json.dumps(binding), details["sex_male"], int(time.time())))
     eligible = []
     for row in rows:
-        if (row["issuer"] not in allowlist or json.loads(row["record_json"])["age"] != details["age"]
+        if (row["issuer"] not in allowlist
                 or assets["mri"].get("declared_site_acquisition", row["acquisition"]) != row["acquisition"]):
             continue
         try:
             claims = read_claims(row["issued_pdf"])
-        except HTTPException:
+            if claims:
+                source_date(claims)
+        except (HTTPException, ValueError, TypeError, KeyError):
             continue
         if (claims and claims["audience"] == os.getenv("ATTENDX_MODEL3_AUDIENCE")
+                and source_age_matches(claims, json.loads(row["record_json"])["age"], details["age"])
                 and (claims.get("nih_score_kind") != "hbn_r11_original_computed_scores" or os.getenv("ATTENDX_EXPERIMENTAL_SCORE_ADAPTER")=="1")):
             eligible.append(row)
     return eligible

@@ -64,6 +64,13 @@ def save_session(request: BehavioralSession, authorization: str | None = Header(
     if request.task_version in (FOCUS_VERSION, *LIVE_FOCUS_VERSIONS) and request.status == "completed":
         if not request.completed_at or not complete_tasks(request.data, request.task_version):
             raise HTTPException(422, "The three-task record is incomplete. Start a new assessment.")
+        from cognitive_statistics import summarize
+        request.data.pop("features", None)
+        request.data.pop("experimental", None)
+        events = request.data["events"]
+        request.data["task_summaries"] = summarize(events)
+        request.data["metadata"] = {"valid_trials": len(events), "scoring": "descriptive",
+                                    "model_compatible": False, "response_times": "browser_monotonic_ms"}
     encoded = json.dumps(request.data, separators=(",", ":"), allow_nan=False)
     if len(encoded.encode("utf-8")) > 2_000_000:
         raise HTTPException(status_code=413, detail="Assessment record is too large to save.")
@@ -83,7 +90,8 @@ def save_session(request: BehavioralSession, authorization: str | None = Header(
         if prior and (prior["owner_user_id"] != user["user_id"] or prior["assessment_session_id"] != request.assessment_session_id):
             raise HTTPException(status_code=409, detail="Task data belongs to another assessment session.")
         if prior and prior["status"] == "completed":
-            return {"saved": True, "task_session_id": request.session_id, "assessment_session_id": request.assessment_session_id, "status": "completed"}
+            return {"saved": True, "task_session_id": request.session_id, "assessment_session_id": request.assessment_session_id,
+                    "status": "completed", "task_summaries": json.loads(prior["payload_json"]).get("task_summaries")}
         if request.task_version in LIVE_FOCUS_VERSIONS:
             from focus_checkpoints import owned_checkpoint
             checkpoint = owned_checkpoint(conn, request.session_id, user["user_id"])
@@ -136,7 +144,8 @@ def save_session(request: BehavioralSession, authorization: str | None = Header(
         wake_worker()
     finally:
         conn.close()
-    return {"saved": True, "task_session_id": request.session_id, "assessment_session_id": request.assessment_session_id, "status": request.status}
+    return {"saved": True, "task_session_id": request.session_id, "assessment_session_id": request.assessment_session_id,
+            "status": request.status, "task_summaries": request.data.get("task_summaries")}
 
 
 @router.get("")

@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException
 
 from auth import db, send_email
+from mail_delivery import DeliveryUncertain, retire_expired_delivery
 from report_pdf import render_pdf as _render_pdf
 from mail_brand import add_branded_body
 from html import escape
@@ -31,8 +32,10 @@ RESEARCH_FOCUS_VERSION = "attendx-focus-research-v3"
 LIVE_FOCUS_VERSIONS = (SHORT_FOCUS_VERSION, RESEARCH_FOCUS_VERSION)
 log = logging.getLogger("attendx.reports")
 _wake = threading.Event()
+_mail_wake = threading.Event()
 _stop = threading.Event()
 _worker = None
+_mail_worker = None
 
 
 def behavioral_report(data: dict | None, status: str | None, task_version: str | None) -> dict:
@@ -284,7 +287,8 @@ def report_mail_pdf(conn, report_id, owner):
                        (report_id, owner)).fetchone()
     if not row:
         raise ValueError("Report unavailable for email delivery.")
-    report = json.loads(row["report_json"])
+    from participants import enrich_original_nih_display
+    report = enrich_original_nih_display(conn, row, report_id, json.loads(row["report_json"]))
     pdf = render_pdf(report, row["created_at"], report_id, artifact_folder(conn, row, report))
     if not pdf.startswith(b"%PDF-") or len(pdf) > 4_000_000:
         raise ValueError("Invalid report PDF or attachment above limit.")
@@ -326,8 +330,15 @@ def run_next(conn):
 
     try:
         snapshot = json.loads(job["inputs_json"])
+        if is_model and (snapshot.get("behavior_evidence") or {}).get("operator_reference") == "Authenticated owner attestation":
+            raise ScientificFailure("Use a verified cognitive PDF or complete a new compatible assessment.")
         started_at = datetime.now(timezone.utc).isoformat()
         result = run_scientific(snapshot, heartbeat, _stop) if is_model else build_report(snapshot)
+        if is_model and snapshot.get("behavior", {}).get("score_provenance", {}).get("source_mode") == "historical_hbn_participant_v1":
+            note = "Original HBN cognitive measurements matched by participant ID. The model used the precise source age. Assessment date, acquisition age and same-visit association are unverified."
+            result.setdefault("limitations", []).append(note)
+            result.setdefault("cognition", {})["provenance"] = note
+            result["behavior_score_provenance"] = snapshot["behavior"]["score_provenance"]
         encoded = json.dumps(result, separators=(",", ":"), allow_nan=False)
         report_id = str(uuid.uuid4())
         completed_at = datetime.now(timezone.utc).isoformat()
@@ -366,6 +377,7 @@ def run_next(conn):
 def deliver_next(conn):
     now = time.time()
     conn.execute("BEGIN IMMEDIATE")
+    retire_expired_delivery(conn, "multimodal", now)
     row = conn.execute("""SELECT j.job_id,j.email_attempts,j.email_delivery,j.owner_user_id,r.report_id,u.email
         FROM report_jobs j JOIN classification_reports r ON r.report_id=j.report_id
             AND r.owner_user_id=j.owner_user_id AND r.session_id=j.session_id AND r.model_version<>?
@@ -375,7 +387,7 @@ def deliver_next(conn):
         JOIN multimodal_intake m ON m.session_id=j.session_id AND m.email_delivery=j.email_delivery
         JOIN users u ON u.user_id=j.owner_user_id AND u.email_verified=1
         WHERE j.kind='multimodal' AND j.email_delivery IN ('secure_link','pdf_attachment')
-            AND j.status='completed' AND j.email_status IN ('pending','sending') AND j.next_email_at<=?
+            AND j.status='completed' AND j.email_status='pending' AND j.next_email_at<=?
         ORDER BY j.created_at LIMIT 1""", (VERSION, now)).fetchone()
     if row:
         conn.execute("UPDATE report_jobs SET email_status='sending',email_attempts=email_attempts+1,next_email_at=? WHERE job_id=?", (now+90,row["job_id"]))
@@ -401,6 +413,8 @@ def deliver_next(conn):
                 pdf = report_mail_pdf(conn, row["report_id"], row["owner_user_id"])
             send_email(report_email(current["email"], row["report_id"], pdf))
             status = "sent"
+    except DeliveryUncertain:
+        status = "delivery_uncertain"
     except Exception as exc:
         log.warning("Report email attempt failed for %s (%s)",row["job_id"],type(exc).__name__)
         status = "failed" if row["email_attempts"] >= 2 else "pending"
@@ -413,35 +427,48 @@ def deliver_next(conn):
 
 def wake_worker():
     _wake.set()
+    _mail_wake.set()
 
 
-def _serve():
-    with closing(db()) as conn:
-        while not _stop.is_set():
-            try:
-                from cognitive_mail import deliver_cognitive_next
-                if deliver_cognitive_next() or run_next(conn) or deliver_next(conn):
-                    continue
-            except sqlite3.Error:
-                conn.rollback()
-                log.exception("Could not process report queue")
-            _wake.wait(timeout=5)
-            _wake.clear()
+def email_worker_running():
+    return bool(_mail_worker and _mail_worker.is_alive())
+
+
+def _serve(science):
+    wake = _wake if science else _mail_wake
+    from cognitive_mail import deliver_cognitive_next
+    while not _stop.is_set():
+        wake.clear()
+        try:
+            if science:
+                with closing(db()) as conn:
+                    worked = run_next(conn)
+            else:
+                cognitive_delivered = deliver_cognitive_next()
+                with closing(db()) as conn:
+                    worked = deliver_next(conn) or cognitive_delivered
+            if worked:
+                continue
+        except Exception as exc:
+            log.warning("Report queue iteration failed (%s)", type(exc).__name__)
+        wake.wait(timeout=5)
 
 
 def start_worker():
-    global _worker
-    if _worker and _worker.is_alive():
-        return
-    # Apply additive schema changes before accepting concurrent API calls.
+    global _worker, _mail_worker
     db().close()
     _stop.clear()
-    _worker = threading.Thread(target=_serve, name="attendx-reports", daemon=True)
-    _worker.start()
+    if not _worker or not _worker.is_alive():
+        _worker = threading.Thread(target=_serve, args=(True,), name="attendx-reports", daemon=True)
+        _worker.start()
+    if not email_worker_running():
+        _mail_worker = threading.Thread(target=_serve, args=(False,), name="attendx-report-email", daemon=True)
+        _mail_worker.start()
 
 
 def stop_worker():
     _stop.set()
-    _wake.set()
-    if _worker:
-        _worker.join(timeout=2)
+    wake_worker()
+    for worker in (_worker, _mail_worker):
+        if worker:
+            worker.join(timeout=2)

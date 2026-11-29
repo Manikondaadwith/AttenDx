@@ -398,6 +398,8 @@ def _send_auth_code(email, code, purpose):
 
 
 def send_email(message: EmailMessage):
+    from mail_delivery import DeliveryUncertain
+    transmitting = False
     host = os.getenv("SMTP_HOST", "").strip()
     username = os.getenv("SMTP_USERNAME", "").strip()
     password = os.getenv("SMTP_PASSWORD", "").strip()
@@ -413,6 +415,7 @@ def send_email(message: EmailMessage):
             with smtplib.SMTP_SSL(host, port, context=context, timeout=15) as server:
                 if username:
                     server.login(username, password)
+                transmitting = True
                 server.send_message(message)
         else:
             with smtplib.SMTP(host, port, timeout=15) as server:
@@ -422,8 +425,11 @@ def send_email(message: EmailMessage):
                     server.ehlo()
                 if username:
                     server.login(username, password)
+                transmitting = True
                 server.send_message(message)
     except (OSError, smtplib.SMTPException, ValueError) as error:
+        if transmitting and isinstance(error, (OSError, smtplib.SMTPServerDisconnected)) and not isinstance(error, smtplib.SMTPResponseException):
+            raise DeliveryUncertain() from None
         log.warning("Mail delivery failed (%s, SMTP status %s)", type(error).__name__, getattr(error, "smtp_code", None))
         raise HTTPException(503, "Email could not be sent. Please try again shortly.") from error
 

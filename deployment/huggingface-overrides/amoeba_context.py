@@ -239,11 +239,14 @@ def status_answer(context):
 def local_report_answer(owner,identifier,question):
     # This response stays in AttenDx. It is never put into a Groq prompt.
     with closing(db()) as conn:
-        row=conn.execute("""SELECT r.report_json FROM classification_reports r JOIN analysis_runs a
+        row=conn.execute("""SELECT r.report_json,r.session_id,r.owner_user_id FROM classification_reports r JOIN analysis_runs a
             ON a.run_id=r.run_id AND a.owner_user_id=r.owner_user_id AND a.session_id=r.session_id
             WHERE r.report_id=? AND r.owner_user_id=? AND a.status='completed'""",(identifier,owner)).fetchone()
-    if not row:raise HTTPException(404,"This report is unavailable.")
-    try:summary=report_summary(row["report_json"])
+        if not row:
+            raise HTTPException(404,"This report is unavailable.")
+        from participants import enrich_original_nih_display
+        report = enrich_original_nih_display(conn, row, identifier, json.loads(row["report_json"]))
+    try:summary=report_summary(json.dumps(report))
     except HTTPException:return "This saved report is descriptive; it has no completed multimodal classification. Review its recorded measurements rather than treating it as a diagnosis."
     def fmt(n,d=3):return f"{n:.{d}f}" if type(n) in (int,float) else "not measured"
     def pct(n):return f"{100*n:.1f}%" if type(n) in (int,float) else "not measured"
@@ -259,6 +262,13 @@ def local_report_answer(owner,identifier,question):
     for key,label in (("flanker","Focus"),("card_sort","Flexibility")):
         a=summary["cognition"].get(key,{})
         if a:lines.append(f"**{label}.** Accuracy {pct(a.get('accuracy'))}.")
+    cognition = report.get("cognition") or {}
+    if (report.get("behavior_score_provenance") or {}).get("kind") == "original_hbn_nih7":
+        for task, label, score in (("focus", "Focus", "NIH7 Flanker score"),
+                                   ("flexibility", "Flexibility", "NIH7 Card Sort score")):
+            for name, value in (cognition.get(task) or {}).get("metrics", []):
+                if name == score and re.fullmatch(r"\d+(?:\.\d+)?", str(value)):
+                    lines.append(f"**{label}.** {score} {value}.")
     q=question.lower()
     if not re.search(r"\b(?:report|overview|all|results|classification|compare)\b",q):
         labels=[]

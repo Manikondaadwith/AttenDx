@@ -50,7 +50,9 @@ export default function Model3Results({item,download,downloading,downloadError,p
     <EEGResults key={`eeg:${id}`} id={id} loader={loader} visual={report.visualizations?.eeg} sensitivity={report.eeg_sensitivity}/>
     <MRIResults key={`mri:${id}`} id={id} loader={loader} preview={preview} spec={report.visualizations?.mri}
       composition={report.visualizations?.mri_composition} tiv={report.scientific_qc?.mri?.tiv_cm3}/>
-    <section className="m3-section" id="m3-cognition"><h2>Cognitive performance</h2><Cognitive cognition={report.cognition}/>
+    <section className="m3-section" id="m3-cognition"><h2>Cognitive performance</h2>
+      {report.behavior_score_provenance?.kind === "owner_attested_unverified" && <p className="m3-caption">{report.cognition?.provenance}</p>}
+      <Cognitive cognition={report.cognition}/>
       {downloadCognitive&&<button className="secondary-button" onClick={downloadCognitive}>Download cognitive PDF</button>}
     </section>
     {onBack&&<button className="secondary-button" onClick={onBack}>Analysis history</button>}

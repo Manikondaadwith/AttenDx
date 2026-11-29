@@ -33,6 +33,7 @@ export const createParticipant = () => request("/api/participants", { method: "P
 export const listAssessmentSessions = () => sharedRead("/api/assessment-sessions");
 export const createAssessmentSession = (participantId) => request("/api/assessment-sessions", { method: "POST", body: JSON.stringify({ participant_id: participantId }) });
 export const recordConsent = (sessionId, consent) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}/consent`, { method: "POST", body: JSON.stringify(consent) });
+export const retryCognitiveEmail = (sessionId) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}/cognitive-email/retry`, { method: "POST" });
 export const getAssessmentSession = (sessionId) => sharedRead(`/api/assessment-sessions/${encodeURIComponent(sessionId)}`);
 export const getAnalysisReadiness = (sessionId) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}/readiness`);
 export const listClassificationReports = () => sharedRead("/api/reports");
@@ -70,7 +71,7 @@ export const getRecordingPreview = (sessionId, assetId, signal) => request(
 );
 
 
-export const createWorkspaceAnalysis = (analysisType, cognitiveAcknowledged = false, cognitiveAge = null, autoReportEmail = false, minorPermission = null) => request("/api/workspace-analyses", {
+export const createWorkspaceAnalysis = (analysisType, cognitiveAcknowledged = false, cognitiveAge = null, autoReportEmail = true, minorPermission = null) => request("/api/workspace-analyses", {
   method: "POST", body: JSON.stringify({analysis_type: analysisType, cognitive_acknowledged: cognitiveAcknowledged, cognitive_age: cognitiveAge, guardian_acknowledged: minorPermission?.guardian === true, child_assent: minorPermission?.assent === true, authorized_use: minorPermission?.authorized === true, auto_report_email: analysisType === "cognitive" && cognitiveAcknowledged && autoReportEmail}),
 });
 
