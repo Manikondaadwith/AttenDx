@@ -94,7 +94,7 @@ def sidecar_path(set_path):
     return set_path.parent / f"{stem}_channels.tsv"
 
 
-def load_set(pid, path):
+def load_set(pid, path, *, verified_hashes=None):
     raw = mne.io.read_raw_eeglab(str(path), preload=True, verbose="ERROR")
     if abs(float(raw.info["sfreq"]) - SF_RAW) > 1e-6 or raw.ch_names != EXPECTED_CHANNELS:
         raise ValueError("SET channel order or sampling rate differs from verified 129-channel/500-Hz structure")
@@ -123,11 +123,12 @@ def load_set(pid, path):
     cz_ptp_volts = float(np.ptp(raw.get_data(picks=[cz_index])))
     raw.set_montage(MONTAGE, match_case=False, on_missing="raise", verbose="ERROR")
     fdt = path.with_suffix(".fdt")
+    hashes = verified_hashes or {}
     meta = {
         "format": "SET", "source_path": str(path),
-        "source_sha256": sha256_file(path),
+        "source_sha256": hashes.get(path.name) or sha256_file(path),
         "fdt_path": str(fdt) if fdt.exists() else "",
-        "fdt_sha256": sha256_file(fdt) if fdt.exists() else "",
+        "fdt_sha256": (hashes.get(fdt.name) or sha256_file(fdt)) if fdt.exists() else "",
         "unit_status": "VERIFIED_MICROVOLTS_FROM_CHANNELS_TSV",
         "channel_mapping_status": "VERIFIED_SET_CHANNELS_TSV_AND_GSN_HYDROCEL_129",
         "reference_status": "Cz channel excluded from active array; common-average reference on good measured scalp channels",
@@ -332,13 +333,17 @@ def detect_set_bad_channels(raw):
     return bad, good, dict(reasons), channel_rows
 
 
-def clean_set(raw):
+def clean_set(raw, *, timings=None):
     # Cz is the constant online reference in the audited SET recordings.
     if "Cz" not in raw.ch_names:
         raise ValueError("SET Cz reference channel missing")
+    start = time.perf_counter()
     scalp = raw.copy().drop_channels(["Cz"])
     bad, good, bad_reasons, channel_rows = detect_set_bad_channels(scalp)
     good_raw = scalp.drop_channels(bad)
+    if timings is not None:
+        timings["bad_channel_detection"] = time.perf_counter() - start
+    start = time.perf_counter()
 
     # ICLabel's intended input: common-average referenced, 1-100 Hz,
     # extended-Infomax decomposition. Fit on decimated data; apply to the
@@ -354,11 +359,18 @@ def clean_set(raw):
         max_iter=500, random_state=SEED
     )
     t_ica = time.perf_counter()
+    if timings is not None:
+        timings["ica_input_filters"] = t_ica - start
     ica.fit(fit, picks="eeg", decim=ICA_DECIM,
             reject_by_annotation=False, verbose="ERROR")
     ica_seconds = time.perf_counter() - t_ica
 
+    start = time.perf_counter()
     pred = label_components(fit, ica, method="iclabel")
+    if timings is not None:
+        timings["ica_fit"] = ica_seconds
+        timings["iclabel"] = time.perf_counter() - start
+    start = time.perf_counter()
     labels = [str(x).lower().replace("_", " ").replace("-", " ").strip() for x in pred["labels"]]
     probs = np.asarray(pred["y_pred_proba"], dtype=float)
     if probs.ndim == 1 and len(probs) == len(labels):
@@ -392,6 +404,8 @@ def clean_set(raw):
         raise RuntimeError("ICA application unexpectedly changed the sample count")
     clean.resample(SF_OUT, npad="auto", verbose="ERROR")
     clean.set_montage(MONTAGE, match_case=False, on_missing="ignore", verbose="ERROR")
+    if timings is not None:
+        timings["analysis_filter_ica_resample"] = time.perf_counter() - start
     return clean, good, bad, bad_reasons, channel_rows, component_rows, ica_seconds
 
 
@@ -429,8 +443,8 @@ def window_metrics(segment, sfreq):
     }
 
 
-def extract_accepted_windows(clean, intervals, pid):
-    x = clean.get_data()
+def extract_accepted_windows(clean, intervals, pid, *, signal=None):
+    x = clean.get_data() if signal is None else signal
     sf = float(clean.info["sfreq"])
     n2 = int(round(2 * sf))
     n4 = int(round(4 * sf))
@@ -849,26 +863,38 @@ def compute_psd_and_features(accepted, channels, fmt, coverage, condition_summar
 
 # New integration adapter: no dataset labels, Kaggle, MAT reader or publishing.
 # Source functions above are unchanged; shared format branches are never called as MAT.
-def extract_set_features(path, recording_id):
+def extract_set_features(path, recording_id, *, verified_hashes=None):
     path = Path(path)
     if path.suffix.lower() != '.set':
         raise ValueError('Only compatible EEGLAB SET recordings are supported')
     raw = clean = None
+    timings = {}
     try:
-        raw, meta, _ = load_set(recording_id, path)
+        start = time.perf_counter()
+        raw, meta, _ = load_set(recording_id, path, verified_hashes=verified_hashes)
+        timings["set_load"] = time.perf_counter() - start
+        start = time.perf_counter()
         raw_qc = full_recording_qc(raw, 'SET')
         events = events_from_raw(raw, None)
         build_intervals(events, raw.n_times / SF_RAW)
-        clean, good, bad, reasons, channel_rows, component_rows, ica_seconds = clean_set(raw)
-        if not np.isfinite(clean.get_data()).all():
+        timings["raw_qc_and_events"] = time.perf_counter() - start
+        clean, good, bad, reasons, channel_rows, component_rows, ica_seconds = clean_set(raw, timings=timings)
+        start = time.perf_counter()
+        signal = clean.get_data()
+        if not np.isfinite(signal).all():
             raise ValueError('Nonfinite cleaned signal')
         if abs(clean.n_times - int(round(raw.n_times * SF_OUT / SF_RAW))) > 1:
             raise ValueError('Resampling length mismatch')
         intervals = build_intervals(events, clean.n_times / SF_OUT)
         coverage = {r: sum(REGION[c] == r for c in good) / REGION_COUNTS[r] for r in REGION_COUNTS}
-        accepted, segment_qc, interval_qc, summary = extract_accepted_windows(clean, intervals, recording_id)
+        accepted, segment_qc, interval_qc, summary = extract_accepted_windows(clean, intervals, recording_id, signal=signal)
+        del signal
+        timings["segment_quality"] = time.perf_counter() - start
+        start = time.perf_counter()
         epochs, psd, features = compute_psd_and_features(accepted, good, 'SET', coverage, summary, meta)
+        timings["spectral_features"] = time.perf_counter() - start
         return features, dict(raw_qc=raw_qc, metadata=meta, coverage=coverage, condition_summary=summary,
+                              processing_seconds=timings,
                               channel_qc=channel_rows, component_qc=component_rows, interval_qc=interval_qc,
                               segment_qc=segment_qc), epochs, psd
     finally:

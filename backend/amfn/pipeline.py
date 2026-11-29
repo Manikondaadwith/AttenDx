@@ -36,13 +36,16 @@ def verified_asset(root, asset):
     path = (root / asset["storage_path"]).resolve()
     if not path.is_relative_to(root):
         raise StageError("A recording bundle could not be located securely. Upload it again.")
+    hashes = {}
     for file, expected in [(path, asset["sha256"]), *((path.parent / name, sha) for name, sha in asset["sidecars"].items())]:
         if file.resolve().parent != path.parent or not file.is_file():
             raise StageError("A recording or matching sidecar is missing. Upload the bundle again.")
         with file.open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            if digest != expected:
                 raise StageError("A recording bundle changed after validation. Upload it again.")
-    return path
+            hashes[file.name] = digest
+    return path, hashes
 
 
 def verify_runtime(device):
@@ -91,8 +94,8 @@ def run(snapshot, work, root, device, stage):
 
     if VERSION != EEG_VERSION:
         raise RuntimeError("EEG preprocessing version mismatch")
-    eeg_path = verified_asset(root, snapshot["assets"]["eeg"])
-    mri_path = verified_asset(root, snapshot["assets"]["mri"])
+    eeg_path, eeg_hashes = verified_asset(root, snapshot["assets"]["eeg"])
+    mri_path, _ = verified_asset(root, snapshot["assets"]["mri"])
     bundle = load_model()
     stage("processing_behavior")
     from .branches import behavior_values
@@ -108,7 +111,7 @@ def run(snapshot, work, root, device, stage):
         if sizes != {(1, 7 if key == "BEH_E" else 5)}:
             raise RuntimeError("Behavioral feature dimensions differ from Model 3")
     stage("preprocessing_eeg")
-    features, qc, epochs, psd = extract_set_features(eeg_path, snapshot["session_id"])
+    features, qc, epochs, psd = extract_set_features(eeg_path, snapshot["session_id"], verified_hashes=eeg_hashes)
     artifact = work / "visuals"
     artifact.mkdir()
     visual = {"version":1, "eeg":False, "mri":{}}
@@ -123,6 +126,7 @@ def run(snapshot, work, root, device, stage):
         raise StageError("EEG did not meet the original eyes-closed clean-duration and interval requirements.")
     eeg = eeg_vector(features)
     eeg_qc = {
+        "preprocessing_seconds": qc["processing_seconds"],
         "features": eeg.size, "finite_features": int(np.isfinite(eeg).sum()),
         "regional_coverage": qc["coverage"],
         "eyes_closed_clean_seconds": float(qc["condition_summary"]["EC"]["clean_seconds"]),

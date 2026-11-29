@@ -19,35 +19,45 @@ MUTED = HexColor('#687671')
 def render_pdf(report, created_at, report_id, artifact_dir=None):
     cognitive = report.get("report_type") in ("cognitive", "verified_behavior_source")
     model3 = report.get("report_type") == "amfn_model3"
+    experimental = report.get("experimental_demo") is True
     from xml.sax.saxutils import escape
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether
     from reportlab.lib.styles import ParagraphStyle
     output = BytesIO()
     doc = SimpleDocTemplate(output, pagesize=(595, 842), leftMargin=42, rightMargin=42,
-                            topMargin=110, bottomMargin=62, title="AttenDx session report", author="AttenDx")
+                            topMargin=110, bottomMargin=62, invariant=1,
+                            title="AttenDx cognitive assessment" if cognitive else "AttenDx analysis report", author="AttenDx")
     body = ParagraphStyle("body", fontName="Report Regular", fontSize=9, leading=14, textColor=DARK)
     heading = ParagraphStyle("heading", parent=body, fontName="Report Bold", fontSize=13, leading=18, textColor=ORANGE, spaceBefore=18, spaceAfter=9)
     def para(value):
         return Paragraph(escape(str(value)), body)
-    def table(rows, widths=(155, 356)):
-        result = Table([[para(cell) for cell in row] for row in rows], colWidths=widths, hAlign="LEFT")
+    def table(rows, widths=(155, 356), *, column_headings=False):
+        result = Table([[para(cell) for cell in row] for row in rows], colWidths=widths, hAlign="LEFT",
+                       repeatRows=1 if column_headings else 0)
         result.setStyle(TableStyle([("BACKGROUND", (0,0),(-1,-1),HexColor("#faf8f5")),
             ("ROWBACKGROUNDS",(0,0),(-1,-1),[HexColor("#faf8f5"),HexColor("#ffffff")]),
             ("VALIGN",(0,0),(-1,-1),"TOP"),("LEFTPADDING",(0,0),(-1,-1),10),
             ("RIGHTPADDING",(0,0),(-1,-1),10),("TOPPADDING",(0,0),(-1,-1),7),
             ("BOTTOMPADDING",(0,0),(-1,-1),7),("LINEBELOW",(0,-1),(-1,-1),.5,HexColor("#e8e2dc"))]))
+        if column_headings:
+            result.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), HexColor("#e9f1eb")),
+                                        ("LINEBELOW", (0, 0), (-1, 0), .7, HexColor("#b1c7b8"))]))
         return result
     def frame(pdf, document):
         pdf.saveState()
         pdf.setFillColor(HexColor("#fff8f1"));pdf.rect(0,746,595,96,fill=1,stroke=0)
-        logo = Path(__file__).resolve().parent.parent / "public/assets/attendx-logo-symbol.png"
+        folder = Path(__file__).resolve().parent
+        relative_logo = Path("public/assets/attendx-logo-symbol.png")
+        logo = folder / relative_logo
+        if not logo.is_file():
+            logo = folder.parent / relative_logo
         if logo.exists(): pdf.drawImage(ImageReader(str(logo)),42,775,width=36,height=36,mask="auto")
         pdf.setFillColor(DARK);pdf.setFont("Report Bold",20);pdf.drawString(90,794,"AttenDx")
         pdf.setFillColor(MUTED);pdf.setFont("Report Regular",9);pdf.drawString(90,778,"COGNITIVE ASSESSMENT" if cognitive else "SESSION REPORT  /  EEG · MRI · BEHAVIOR")
         pdf.setStrokeColor(ORANGE);pdf.line(42,756,553,756)
         pdf.setStrokeColor(HexColor("#e8e2dc"));pdf.line(42,47,553,47)
         pdf.setFont("Report Regular",8);pdf.setFillColor(MUTED)
-        pdf.drawString(42,32,"AMFN Model 3 · Research use only" if model3 else "Descriptive session report · Research use only")
+        pdf.drawString(42,32,"Experimental result · Research use only" if experimental else "AttenDx · Research use only")
         pdf.drawRightString(553,32,f"{document.page}");pdf.restoreState()
     if model3:
         from reportlab.graphics.shapes import Drawing, Line, PolyLine, String
@@ -64,8 +74,9 @@ def render_pdf(report, created_at, report_id, artifact_dir=None):
                    else "ADHD pattern not identified" if report["decision"] == "NoDX" else "Classification unavailable")
         story = [
             Paragraph("Analysis results", heading),
-            table([("Analysis ID", report["session_id"]), ("Completed (UTC)", created_at),
-                   ("Combined result", pattern), ("Calibrated model score", score(report["score"],6)),
+            *([para("This experimental model result uses browser-based cognitive estimates that differ from standardized measurements.")] if experimental else []),
+            table([("Analysis ID", report["session_id"]), ("Completed (UTC)", created_at[:19].replace("T", " ")),
+                   ("Combined result", pattern), ("Experimental model score" if experimental else "Calibrated model score", score(report["score"],6)),
                    ("Decision threshold", str(report["threshold"]))]),
             para("Research use only. This result does not establish or rule out a diagnosis."),
         ]
@@ -99,8 +110,8 @@ def render_pdf(report, created_at, report_id, artifact_dir=None):
                 pass
         if not rendered:
             story.append(para("No representative EEG spectrum was saved."))
-        story += [para(f"Finite EEG features: {eeg.get('finite_features','Unavailable')} of 37. Eyes-closed clean time: {score(eeg.get('eyes_closed_clean_seconds'),1)} seconds."),
-                  ]
+        if eeg.get("eyes_closed_clean_seconds") is not None:
+            story.append(para(f"Usable eyes-closed recording: {score(eeg['eyes_closed_clean_seconds'], 1)} seconds."))
         views=[]
         if artifact_dir:
             from report_visual_api import slice_image
@@ -118,9 +129,12 @@ def render_pdf(report, created_at, report_id, artifact_dir=None):
                     continue
         story.append(KeepTogether([Paragraph("MRI analysis",heading),
             Table([views],colWidths=[245]*len(views)) if views else para("No representative MRI slices were saved.")]))
-        story += [para(f"Total intracranial volume: {score(mri.get('tiv_cm3'),1)} cm³."),Paragraph("Cognitive performance",heading)]
-        cog=report.get("cognition",{})
-        if cog.get("provenance"):
+        if mri.get("tiv_cm3") is not None:
+            story.append(para(f"Total intracranial volume: {score(mri['tiv_cm3'], 1)} cm³."))
+        cog = report.get("cognition", {})
+        if cog:
+            story.append(Paragraph("Cognitive performance", heading))
+        if cog.get("provenance") and not experimental:
             story.append(para(cog["provenance"]))
         for condition,summary in cog.get("attention",{}).items():
             hit,fa=summary.get("hit_rate"),summary.get("false_alarm_rate")
@@ -128,7 +142,12 @@ def render_pdf(report, created_at, report_id, artifact_dir=None):
         for task in ("focus","flexibility"):
             if cog.get(task,{}).get("metrics"):
                 story.append(table(cog[task]["metrics"]))
-        story += [Paragraph("Research-use limitations", heading), *[para(note) for note in report.get("limitations", [])]]
+        if experimental and (report.get("behavior_score_provenance") or {}).get("mri_acquisition") == "unknown_demo":
+            story.append(para("The MRI acquisition category was unavailable. This affects how the experimental result can be interpreted."))
+        limits = [note for note in report.get("limitations", [])
+                  if not note.startswith(("Research use only.", "NoDX means", "Behavioral score source:"))]
+        if limits:
+            story += [Paragraph("Research limitations", heading), *[para(note) for note in limits]]
         doc.build(story,onFirstPage=frame,onLaterPages=frame)
         return output.getvalue()
     if report.get("report_type") == "verified_behavior_source":
@@ -143,7 +162,8 @@ def render_pdf(report, created_at, report_id, artifact_dir=None):
         doc.build(story,onFirstPage=frame,onLaterPages=frame)
         return output.getvalue()
     if cognitive:
-        story = [table([("ANALYSIS ID", report_id), ("COMPLETED", created_at[:19].replace("T", " "))])]
+        story = [Paragraph("Assessment results", heading),
+                 table([("Assessment ID", report_id), ("Completed (UTC)", created_at[:19].replace("T", " "))])]
     else:
         story = [table([("REPORT",report_id),("CREATED",created_at[:19].replace("T"," ")),
                         ("PARTICIPANT",report.get("participant_id","Unavailable")),("SESSION",report.get("session_id","Unavailable"))])]
@@ -155,10 +175,9 @@ def render_pdf(report, created_at, report_id, artifact_dir=None):
             ("Behavioral tasks",report.get("behavioral",{}).get("status","Unavailable"))])]
     behavior = report.get("behavioral", {})
     if cognitive:
-        story.append(para("Protocol: " + str(behavior.get("task_version") or "Unavailable")))
         saat = behavior.get("saat")
         if saat:
-            story.append(Paragraph("SAAT by condition", heading))
+            story.append(Paragraph("Attention by condition", heading))
             def value(item, key, decimals=0, factor=1, suffix=""):
                 n = item.get(key)
                 return f"{n*factor:.{decimals}f}{suffix}" if isinstance(n, (int, float)) else "Unavailable"
@@ -181,19 +200,19 @@ def render_pdf(report, created_at, report_id, artifact_dir=None):
                     for item in columns
                 ]
                 rows.append((label, *cells))
-            story.append(table(rows, (205,153,153)))
+            story.append(table(rows, (205,153,153), column_headings=True))
             quality = behavior.get("quality", {})
             story.append(para(f"Timing quality: {quality.get('valid_trials', 'Unavailable')} valid trials. "
                               f"{quality.get('interrupted_trials', 'Unavailable')} interrupted trials."))
     tasks = behavior.get("tasks", [])
     story.append(Paragraph("Behavioral measurements",heading))
-    rows = [("Task", "Accuracy", "Median correct RT", "Trials / omissions")]
+    rows = [("Task", "Accuracy", "Median correct response", "Trials / omissions")]
     for task in tasks:
         def metric(key, multiplier=1, unit=""):
             value=task.get(key)
             return f"{value * multiplier:.0f}{unit}" if isinstance(value,(int,float)) else "Unavailable"
         rows.append((task.get("name","Task"),metric("accuracy",100,"%"),metric("median_correct_rt_ms",1," ms"),metric("scored_trial_count")+" / "+metric("omission_count")))
-    story.append(table(rows,(135,85,145,146)) if tasks else para("No task measurements available."))
+    story.append(table(rows,(135,85,145,146), column_headings=True) if tasks else para("No task measurements available."))
     if cognitive and behavior.get("saat"):
         costs = []
         for task in tasks:
@@ -205,7 +224,6 @@ def render_pdf(report, created_at, report_id, artifact_dir=None):
         if costs:
             story.extend([Spacer(1,6),para(" · ".join(costs))])
     story.append(KeepTogether([Paragraph("Interpretation and limits",heading),
-        para("This report describes performance on exploratory cognitive tasks. It contains no ADHD classification." if cognitive else "This report contains descriptive session measurements. Multimodal inference is unavailable. File checks concern structure and scientific quality control is pending."),Spacer(1,8),
-        para("Focus and Rule Shift are exploratory browser tasks. The frozen research classifiers require compatible HBN SAAT measures and verified NIH Flanker and Card Sort scores.")]))
+        para("These browser tasks describe performance during this session. Sleep, testing conditions and interruptions can affect the results. This report contains no ADHD classification." if cognitive else "This report describes the available session measurements. File checks cover structure. Scientific quality control remains pending.")]))
     doc.build(story,onFirstPage=frame,onLaterPages=frame)
     return output.getvalue()
