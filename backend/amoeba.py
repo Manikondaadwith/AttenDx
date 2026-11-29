@@ -4,6 +4,7 @@ from collections import deque
 from dataclasses import dataclass, field
 import json
 import time
+from typing import Literal
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -113,6 +114,7 @@ class TurnRequest(BaseModel):
     route: str = Field(max_length=40)
     analysis_id: str | None = Field(default=None, max_length=80)
     resume_turn: str | None = Field(default=None, max_length=64)
+    report_access: Literal["current", "compare"] | None = None
 
 
 class DraftRequest(BaseModel):
@@ -159,7 +161,9 @@ def _limited(owner):
 
 def _prompt(turns, turn):
     scope = turn["scope"]
-    compatible = [row for row in turns if row is not turn and (row["scope"] is None or row["scope"] == scope)]
+    compatible = [row for row in turns if row is not turn
+                  and (row["scope"] is None or row["scope"] == scope)
+                  and (not row.get("report_access") or row["report_access"] == turn.get("report_access"))]
     kept = []
     used = 0
     for row in reversed(compatible):
@@ -277,7 +281,10 @@ async def start_turn(request: Request, session=Depends(identity)):
         raise HTTPException(422, "Enter a question for AMOEBA.")
     if PRIVATE_TEXT.search(message):
         raise HTTPException(422, "Remove identifying details and private measurements before sending.")
-    scope, context = await run_in_threadpool(workspace_context, key[0], payload.route, payload.analysis_id)
+    previous = conversation.turns[-1] if conversation and conversation.turns else None
+    report_access = (previous.get("report_access") if previous and previous["id"] == payload.resume_turn
+                     else payload.report_access)
+    scope, context = await run_in_threadpool(workspace_context, key[0], payload.route, payload.analysis_id, report_access)
     await run_in_threadpool(identity, request.headers.get("authorization"))
     # Recheck after awaiting the database read.
     conversation = CONVERSATIONS.get(key)
@@ -293,8 +300,9 @@ async def start_turn(request: Request, session=Depends(identity)):
     conversation = _conversation(key, expires_at)
     if payload.resume_turn:
         turn = existing
+        turn["context"] = context
     else:
-        turn = {"id": uuid4().hex, "question": message, "answer": "", "scope":scope, "context":context}
+        turn = {"id": uuid4().hex, "question": message, "answer": "", "scope":scope, "context":context, "report_access":report_access}
         conversation.turns.append(turn)
     turn.update(status="thinking", notice="")
     conversation.task = asyncio.create_task(_generate(conversation, turn))

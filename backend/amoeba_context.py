@@ -1,6 +1,7 @@
-"""Read-only, minimal AMOEBA context. Private measurements never leave AttenDx."""
+"""Resolve minimal owner-scoped context and explicitly shared report summaries."""
 from contextlib import closing
 import json
+import math
 from pathlib import Path
 import re
 
@@ -45,8 +46,10 @@ Format checks and scientific processing are separate. Saved browser tasks have d
 Where model processing is enabled, browser tasks may supply experimental proxy inputs. Do not
 describe them as standardized HBN or NIH measurements. An available report can be opened from
 Analysis History. Use only the supplied status flags to describe this account's progress.
-Measurements, model scores, and report contents are unavailable to you. Point to the relevant
-on-screen visualization or report control if the user asks to see their values.
+Use an explicitly shared report summary only when the current prompt includes one. Explain known
+measurements, gaps and limitations. For shared comparisons, distinguish observed differences from
+clinical change, and use the report order supplied. Otherwise point to the relevant on-screen
+visualization or report control. Never invent values or claim access to the full report.
 
 Focus on AttenDx, ADHD, neurodevelopment, neuroscience, cognitive testing, mental health, sleep,
 nutrition and medication education. Redirect unrelated requests briefly, while responding
@@ -76,16 +79,70 @@ def job_context(context, job):
         context["report_stage"] = job["phase"]
 
 
+def report_summary(record):
+    report = json.loads(record)
+    if report.get("report_type") != "amfn_model3" or report.get("inference_status") != "completed":
+        raise HTTPException(409, "This report has no completed multimodal output to share.")
+
+    def numbers(values, fields):
+        return {name: round(values[name], 4) for name in fields
+                if type(values.get(name)) in (int, float) and math.isfinite(values[name])}
+
+    result = numbers(report, ("score", "threshold"))
+    if report.get("decision") in ("ADHD", "NoDX"):
+        result["decision"] = report["decision"]
+    result["experimental_browser_inputs"] = report.get("experimental_demo") is True
+    qc = report.get("scientific_qc") or {}
+    visuals = report.get("visualizations") or {}
+    result["eeg"] = {"scalp_map_available": bool(visuals.get("eeg")),
+                     **numbers(qc.get("eeg") or {}, ("eyes_closed_clean_seconds", "eyes_closed_valid_intervals"))}
+    result["mri"] = {"scan_available": bool((visuals.get("mri") or {}).get("original")),
+                     "gray_matter_available": bool((visuals.get("mri") or {}).get("gray")),
+                     **numbers(qc.get("mri") or {}, ("tiv_cm3",))}
+    metrics = (report.get("behavior_score_provenance") or {}).get("metrics") or {}
+    result["cognition"] = {task: numbers(metrics.get(task) or {}, ("accuracy", "median_ms", "trials"))
+                           for task in ("flanker", "card_sort") if task in metrics}
+    return result
+
+
+def shared_report_context(connection, report, owner, current_report_id, mode):
+    own_data = connection.execute("""SELECT m.age FROM multimodal_intake m
+        JOIN assessment_sessions s ON s.session_id=m.session_id
+        WHERE s.session_id=? AND s.owner_user_id=? AND s.consent_status='acknowledged'
+          AND s.status<>'cancelled' AND m.subject='self' AND m.age>=18""",
+        (report["session_id"], owner)).fetchone()
+    if not own_data or report["status"] != "completed":
+        raise HTTPException(409, "Only eligible adult self-assessment summaries can be shared with Amoeba.")
+    current = report_summary(report["report_json"])
+    if mode == "current":
+        return {"current": current}
+    previous = connection.execute("""SELECT r.report_json FROM classification_reports r
+        JOIN assessment_sessions s ON s.session_id=r.session_id AND s.owner_user_id=r.owner_user_id
+        JOIN multimodal_intake m ON m.session_id=s.session_id
+        JOIN analysis_runs a ON a.run_id=r.run_id AND a.owner_user_id=r.owner_user_id AND a.session_id=r.session_id
+        WHERE r.owner_user_id=? AND r.model_version=? AND s.consent_status='acknowledged'
+          AND s.status<>'cancelled' AND m.subject='self' AND m.age>=18 AND a.status='completed'
+          AND (r.created_at < ? OR (r.created_at = ? AND r.report_id < ?))
+        ORDER BY r.created_at DESC,r.report_id DESC LIMIT 1""",
+        (owner, report["model_version"], report["created_at"], report["created_at"], current_report_id)).fetchone()
+    if not previous:
+        raise HTTPException(409, "There is no earlier eligible self-assessment with the same report type to compare.")
+    return {"current": current, "previous": report_summary(previous["report_json"])}
+
+
 # IDs and metadata are resolved server-side. The returned scope is internal only.
-def workspace_context(owner, route, identifier):
+def workspace_context(owner, route, identifier, report_access=None):
     if route not in ROUTES:
         raise HTTPException(422, "Open a supported workspace page to ask AMOEBA.")
+    if report_access and (route != "Analysis" or not identifier):
+        raise HTTPException(422, "Open the report you want to share.")
     context = {"page": route, "classification_available": False}
     if not identifier:
         return None, context
     with closing(db()) as connection:
         if route == "Analysis":
-            record = connection.execute("""SELECT r.session_id,r.model_version,a.status
+            content = ",r.report_json,r.created_at" if report_access else ""
+            record = connection.execute(f"""SELECT r.session_id,r.model_version,a.status{content}
                 FROM classification_reports r JOIN analysis_runs a
                   ON a.run_id=r.run_id AND a.owner_user_id=r.owner_user_id AND a.session_id=r.session_id
                 WHERE r.report_id=? AND r.owner_user_id=?""", (identifier, owner)).fetchone()
@@ -93,6 +150,8 @@ def workspace_context(owner, route, identifier):
                 raise HTTPException(404, "This report is unavailable.")
             context["report_available"] = True
             context["classification_available"] = record["status"] == "completed" and record["model_version"] != VERSION
+            if report_access:
+                context["shared_report_summary"] = shared_report_context(connection, record, owner, identifier, report_access)
             return record["session_id"], context
         if route == "Analysis progress":
             job = connection.execute("""SELECT session_id,status,phase FROM report_jobs

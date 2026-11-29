@@ -33,7 +33,7 @@ export function useAmoebaDraft(credential) {
     setText(text);
   }, []);
 
-  function update(text, flush = false) {
+  const update = useCallback((text, flush = false) => {
     if (text === draft.current.text) return;
     const now = Math.floor((performance.timeOrigin + performance.now()) * 1000);
     draft.current = { text, version: Math.max(now, draft.current.version + 1) };
@@ -41,7 +41,7 @@ export function useAmoebaDraft(credential) {
     clearTimeout(timer.current);
     if (flush) save();
     else timer.current = setTimeout(save, 200);
-  }
+  }, [save]);
 
   return { text, draft, update, restore };
 }

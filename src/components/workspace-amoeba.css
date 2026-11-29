@@ -100,3 +100,30 @@
 @media print {.ad-amoeba-floating {display:none !important;}}
 
 .amoeba-plain-answer {white-space:pre-wrap;overflow-wrap:anywhere;}
+
+.amoeba-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  margin-bottom: .5rem;
+}
+.amoeba-suggestions button,
+.amoeba-report-access select {
+  border: 1px solid #dfe3dd;
+  border-radius: .55rem;
+  padding: .3rem .55rem;
+  color: #315b52;
+  background: #fff;
+  font: inherit;
+  font-size: .76rem;
+}
+.amoeba-report-access {
+  display: grid;
+  gap: .25rem;
+  margin-bottom: .5rem;
+  color: #3b5149;
+  font-size: .76rem;
+}
+.amoeba-report-access select {
+  max-width: 100%;
+}

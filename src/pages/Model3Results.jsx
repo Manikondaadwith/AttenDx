@@ -32,11 +32,13 @@ export default function Model3Results({item,download,downloading,downloadError,p
   const report=item.report, id=item.report_id||item.id;
   const experimental=report.experimental_demo===true;
   return <div className="m3-report">
-    {experimental&&<div className="m3-preview" role="status">Experimental demonstration · Browser task proxies are not standardized HBN/NIH scores. Not a validated prediction or paper performance result.</div>}
+    {experimental&&<div className="m3-preview" role="status">Experimental result · The browser-based cognitive estimates differ from standardized measurements.</div>}
     {preview&&<div className="m3-preview" role="status">Development preview · Illustrative measurements and model output</div>}
     <header className="m3-page-head"><div><p className="m3-kicker">AttenDx research report</p><h1>Analysis results</h1><p>{item.assessment_id} · {new Date(item.created_at).toLocaleDateString()}</p></div>
       <button className="secondary-button" disabled={downloading} onClick={download}><Download size={16}/>{downloading?"Preparing…":preview?"Print preview PDF":"Download PDF"}</button></header>
     {downloadError&&<p role="alert">{downloadError}</p>}
+    {!preview && <button className="secondary-button" type="button"
+      onClick={() => window.dispatchEvent(new Event("attendx-explain-report"))}>Explain with Amoeba</button>}
     <nav className="m3-nav" aria-label="Report sections">{["Overview","EEG","MRI","Cognition"].map(name=><a key={name} href={`#m3-${name.toLowerCase()}`}>{name}</a>)}</nav>
     <section className="m3-section" id="m3-overview">
       <div className="m3-result">

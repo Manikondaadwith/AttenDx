@@ -24,6 +24,11 @@ function CopyAnswer({ answer }) {
 
 export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey, token }) {
   const [open, setOpen] = useState(false);
+  const [sharing, setSharing] = useState(null);
+  const scopedSharing = sharing?.reportId === analysisId && route === "Analysis" ? sharing.mode : null;
+  const suggested = route === "Analysis" ? ["Explain this report", "Compare with my previous report"]
+    : route === "Analysis progress" || route === "Multimodal analysis" ? ["What is happening right now?", "What should I do next?"]
+    : route === "Cognitive assessment" ? ["How do these tasks work?"] : ["Where can I find my reports?"];
   const [turns, setTurns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -146,6 +151,18 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
     return () => clearTimeout(timer);
   }, [flash]);
 
+  useEffect(() => {
+    setSharing(null);
+    if (route !== "Analysis" || !analysisId) return;
+    const explain = () => {
+      setOpen(true);
+      setDraft("Explain my current report in plain language.");
+      setTimeout(() => composer.current?.focus(), 0);
+    };
+    window.addEventListener("attendx-explain-report", explain);
+    return () => window.removeEventListener("attendx-explain-report", explain);
+  }, [route, analysisId, setDraft]);
+
   function close() {
     setOpen(false);
     setHover(false);
@@ -167,11 +184,14 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
     try {
       const response = await amoebaRequest("/turn", {
         method: "POST", signal: controller.signal, token: credential.current,
-        body: { message: resumeTurn ? "" : draft.trim(), route, analysis_id: analysisId || null, resume_turn: resumeTurn || null },
+        body: { message: resumeTurn ? "" : draft.trim(), route, analysis_id: analysisId || null, resume_turn: resumeTurn || null, report_access: resumeTurn ? null : scopedSharing },
       });
       const { turns } = await response.json();
       if (controller.signal.aborted) return;
-      if (!resumeTurn && submittedDraft === draftRef.current) setDraft("", true);
+      if (!resumeTurn) {
+        if (submittedDraft === draftRef.current) setDraft("", true);
+        setSharing(null);
+      }
       floating.saveScroll(transcript.current?.scrollTop || 0, true);
       setTurns(turns);
       connect();
@@ -247,6 +267,21 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
         </div>
       </div>
       <form className="amoeba-compose" onSubmit={event => { event.preventDefault(); if (generating) stop(); else send(); }}>
+        {!generating && !draft.trim() && <div className="amoeba-suggestions" aria-label="Suggested questions">
+          {suggested.map(question => <button key={question} type="button" onClick={() => {
+            setDraft(question); composer.current?.focus();
+          }}>{question}</button>)}
+        </div>}
+        {route === "Analysis" && analysisId && <label className="amoeba-report-access">
+          Share a report summary with Groq for this reply
+          <select disabled={generating} value={scopedSharing || ""} onChange={event => {
+            setSharing(event.target.value ? {reportId: analysisId, mode: event.target.value} : null);
+          }}>
+            <option value="">No sharing</option>
+            <option value="current">Current self-assessment</option>
+            <option value="compare">Current and previous eligible self-assessments</option>
+          </select>
+        </label>}
         <div className="amoeba-composer">
           <textarea ref={composer} value={draft} onChange={event => setDraft(event.target.value)} aria-label="Ask Amoeba" placeholder="Ask Amoeba..."
             rows={1} maxLength={6000} aria-describedby="amoeba-help-footer" onKeyDown={event => {

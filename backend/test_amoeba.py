@@ -1,4 +1,5 @@
 import asyncio
+import json
 from contextlib import closing
 from pathlib import Path
 import tempfile
@@ -92,6 +93,57 @@ class AmoebaTests(unittest.IsolatedAsyncioTestCase):
         for private_value in (identifier, analysis["participant_id"], job_id, "private diagnostic",
                               "owner@example.invalid", "Private owner"):
             self.assertNotIn(private_value, prompts[0])
+
+    async def test_report_opt_in_comparison_and_prompt_history_are_account_scoped(self):
+        def create_report(report_id, owner, headers, date, score, subject="self"):
+            session = participants.create_workspace_analysis(
+                participants.AnalysisCreate(analysis_type="multimodal"), headers["Authorization"])
+            multimodal.save_details(session["session_id"], multimodal.Details(
+                subject=subject, age=21, sex_male=0, use="new", adult_permission=True,
+                authorized_use=subject == "other"), headers["Authorization"])
+            record = {"report_type": "amfn_model3", "inference_status": "completed",
+                      "score": score, "threshold": 0.82336, "decision": "NoDX",
+                      "experimental_demo": True, "untrusted_detail": "private-path",
+                      "behavior_score_provenance": {"metrics": {"flanker": {"accuracy": .8, "median_ms": 456,
+                                                                           "trials": 20, "raw": [0, 1]}}}}
+            run = ("run-" + report_id, owner, session["participant_id"], session["session_id"])
+            with closing(auth.db()) as conn, conn:
+                conn.execute("""INSERT INTO analysis_runs
+                    (run_id,owner_user_id,participant_id,session_id,status,started_at)
+                    VALUES (?,?,?,?,'completed',?)""", (*run, date))
+                conn.execute("""INSERT INTO classification_reports
+                    (report_id,run_id,owner_user_id,participant_id,session_id,model_version,created_at,report_json)
+                    VALUES (?,?,?,?,?,'AMFN-Model-3-experimental-demo',?,?)""", (report_id, *run, date, json.dumps(record)))
+
+        create_report("current", "owner", self.owner, "2026-11-29", .41)
+        create_report("previous", "owner", self.owner, "2026-11-27", .31)
+        create_report("other-subject", "owner", self.owner, "2026-11-28", .99, subject="other")
+        create_report("unrelated", "other", self.other, "2026-11-28", .98)
+        route = "/api/amoeba/turn"
+        request = {"message": "Explain my results", "route": "Analysis", "analysis_id": "current"}
+        unavailable = await self.client.post(route, headers=self.other, json=request | {"report_access": "compare"})
+        self.assertEqual(unavailable.status_code, 404)
+        no_authority = await self.client.post(route, headers=self.owner, json=request | {
+            "analysis_id": "other-subject", "report_access": "current"})
+        self.assertEqual(no_authority.status_code, 409)
+        prompts = []
+
+        async def generation(messages):
+            prompts.append(messages)
+            yield "Shared values are research measurements.", "stop"
+
+        with patch.object(amoeba, "_provider_events", generation):
+            for mode in ("compare", None):
+                response = await self.client.post(route, headers=self.owner, json=request | {"report_access": mode})
+                self.assertEqual(response.status_code, 202, response.text)
+                await self.client.get("/api/amoeba/stream", headers=self.owner)
+        shared = prompts[0][0]["content"].split("Verified workspace status: ", 1)[1]
+        summaries = json.loads(shared)["shared_report_summary"]
+        self.assertEqual((summaries["current"]["score"], summaries["previous"]["score"]), (.41, .31))
+        self.assertEqual(summaries["current"]["cognition"]["flanker"], {"accuracy": .8, "median_ms": 456, "trials": 20})
+        self.assertNotIn("private-path", shared)
+        self.assertNotIn("shared_report_summary", str(prompts[1]))
+        self.assertNotIn("Shared values", str(prompts[1]))
 
     async def test_stops_preserve_partial_output_and_history_is_session_specific(self):
         started = asyncio.Event()
