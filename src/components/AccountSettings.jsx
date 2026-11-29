@@ -2,7 +2,7 @@ import { pilotAssessmentUrl } from "../services/pilotAssessmentUrl.js";
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 
-export default function AccountSettings({ onClose, onDeleted, user, onUpdated }) {
+export default function AccountSettings({ onClose, onDeleted, user, onUpdated, autoReportEmail=true, onAutoReportEmail }) {
   const [name, setName] = useState(user?.name || "");
   const [saved, setSaved] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -42,6 +42,9 @@ export default function AccountSettings({ onClose, onDeleted, user, onUpdated })
         const body = await response.json().catch(() => ({}));
         throw new Error(typeof body.detail === "string" ? body.detail : "Could not delete your account. Please try again.");
       }
+      const result = await response.json();
+      if (result.deleted !== true) throw new Error("Deletion could not be confirmed. Please try again.");
+      if (result.storage_cleanup_pending) window.alert("Account removed. Some private storage cleanup requires operator attention. Contact the AttenDx team.");
       onDeleted();
     } catch (reason) {
       setError(reason.message);
@@ -53,11 +56,11 @@ export default function AccountSettings({ onClose, onDeleted, user, onUpdated })
   return <section className="account-settings-dialog account-settings-page" aria-labelledby="account-settings-title">
     <h2 id="account-settings-title">{confirming ? "Delete your account?" : "Account settings"}</h2>
     {confirming ? <form onSubmit={submit}>
-      <p>This permanently deletes your account, uploads, task records, and saved reports.</p>
+      <p>This removes your account, active stored uploads, task records and saved reports. Previously emailed copies and provider backups are not recalled.</p>
       <label>Current password<input autoFocus type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required disabled={busy}/></label>
       {error && <p role="alert">{error}</p>}
       <div className="account-settings-actions">
-        <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Cancel</button>
+        <button type="button" className="secondary-button" disabled={busy} onClick={()=>{setConfirming(false);setPassword("");setError("");}}>Cancel</button>
         <button type="submit" className="danger-action" disabled={busy || !password}>{busy ? "Deleting…" : "Delete permanently"}</button>
       </div>
     </form> : <>
@@ -70,6 +73,7 @@ export default function AccountSettings({ onClose, onDeleted, user, onUpdated })
         {saved && <p role="status">Your name has been saved.</p>}
         <button className="primary-button" disabled={busy || !name.trim() || name.trim() === user?.name}>{busy ? "Saving…" : "Save changes"}</button>
       </form>
+      {onAutoReportEmail && <div className="account-profile-form"><label style={{display:"flex",alignItems:"center",gap:"10px"}}><input type="checkbox" style={{width:"auto"}} checked={autoReportEmail} onChange={event=>onAutoReportEmail(event.target.checked)}/> Automatically email new self-assessment reports</label><small>Saved for this account in this browser. Applies to new assessments, not previously queued email.</small></div>}
       <div className="account-danger-copy"><strong>Delete account</strong><p>Permanently remove your account, files, and reports.</p></div>
       <div className="account-settings-actions">
         <button className="secondary-button" disabled={busy} onClick={onClose}>Close</button>

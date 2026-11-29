@@ -33,13 +33,30 @@ export const createParticipant = () => request("/api/participants", { method: "P
 export const listAssessmentSessions = () => sharedRead("/api/assessment-sessions");
 export const createAssessmentSession = (participantId) => request("/api/assessment-sessions", { method: "POST", body: JSON.stringify({ participant_id: participantId }) });
 export const recordConsent = (sessionId, consent) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}/consent`, { method: "POST", body: JSON.stringify(consent) });
-export const getAssessmentSession = (sessionId) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}`);
+export const getAssessmentSession = (sessionId) => sharedRead(`/api/assessment-sessions/${encodeURIComponent(sessionId)}`);
 export const getAnalysisReadiness = (sessionId) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}/readiness`);
 export const listClassificationReports = () => sharedRead("/api/reports");
 export const requestSessionReport = (sessionId) => request(`/api/preview-sessions/${encodeURIComponent(sessionId)}`, { method: "POST" });
 export const getAnalysisJob = (jobId) => sharedRead(`/api/analysis-jobs/${encodeURIComponent(jobId)}`);
 export const getOnboarding = () => sharedRead("/api/onboarding");
-export const getAnalysisReport = (reportId) => request(`/api/reports/${encodeURIComponent(reportId)}`);
+const reportCache = new Map();
+const reportKey = id => JSON.stringify([localStorage.getItem("attendx-auth-token"),id]);
+export function cachedAnalysisReport(id) {
+  const hit=reportCache.get(reportKey(id));
+  return hit && Date.now()-hit.time<300000 ? hit.value : null;
+}
+export async function getAnalysisReport(reportId) {
+  const key=reportKey(reportId);
+  let value;
+  try{value=await sharedRead(`/api/reports/${encodeURIComponent(reportId)}`);}catch(error){reportCache.delete(key);throw error;}
+  if(key===reportKey(reportId)) {
+    reportCache.set(key,{time:Date.now(),value});
+    while(reportCache.size>4)reportCache.delete(reportCache.keys().next().value);
+  }
+  return value;
+}
+export function clearReportCache(){reportCache.clear();collectionCache.clear();collectionReads.clear();collectionVersions.clear();visualCache.clear();visualReads.clear();visualGeneration++;}
+
 
 export async function loadResearchWorkspace() {
   const [sessions, reports] = await Promise.all([listAssessmentSessions(), listClassificationReports()]);
@@ -53,8 +70,8 @@ export const getRecordingPreview = (sessionId, assetId, signal) => request(
 );
 
 
-export const createWorkspaceAnalysis = (analysisType, cognitiveAcknowledged = false, cognitiveAge = null) => request("/api/workspace-analyses", {
-  method: "POST", body: JSON.stringify({analysis_type: analysisType, cognitive_acknowledged: cognitiveAcknowledged, cognitive_age: cognitiveAge}),
+export const createWorkspaceAnalysis = (analysisType, cognitiveAcknowledged = false, cognitiveAge = null, autoReportEmail = false, minorPermission = null) => request("/api/workspace-analyses", {
+  method: "POST", body: JSON.stringify({analysis_type: analysisType, cognitive_acknowledged: cognitiveAcknowledged, cognitive_age: cognitiveAge, guardian_acknowledged: minorPermission?.guardian === true, child_assent: minorPermission?.assent === true, authorized_use: minorPermission?.authorized === true, auto_report_email: analysisType === "cognitive" && cognitiveAcknowledged && autoReportEmail}),
 });
 
 export async function getCognitivePdf(id) {
@@ -75,13 +92,35 @@ export async function downloadCognitiveReport(id, pdf) {
 }
 
 const multimodalPath = id => `/api/multimodal/${encodeURIComponent(id)}`;
+const collectionCache=new Map(), collectionReads=new Map(),collectionVersions=new Map();
+export function cachedMultimodal(id){const hit=collectionCache.get(reportKey(id));return hit&&Date.now()-hit.time<300000?hit.value:null;}
+function storeCollection(key,value,confirmed=true){collectionCache.set(key,{time:Date.now(),value,confirmed});while(collectionCache.size>4)collectionCache.delete(collectionCache.keys().next().value);return value;}
+export function freshMultimodal(id){const hit=collectionCache.get(reportKey(id));return hit?.confirmed&&Date.now()-hit.time<10000?hit.value:null;}
+export function rememberMultimodal(value,ownerToken=localStorage.getItem("attendx-auth-token"),confirmed=true){if(ownerToken===localStorage.getItem("attendx-auth-token")&&value?.session_id){const key=reportKey(value.session_id);collectionVersions.set(key,(collectionVersions.get(key)||0)+1);collectionReads.delete(key);storeCollection(key,value,confirmed);}return value;}
 export function getMultimodal(id, signal) {
-  const timeout = AbortSignal.timeout(12000);
-  return request(multimodalPath(id), { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  const key=reportKey(id), version=collectionVersions.get(key)||0;
+  if(!collectionReads.has(key)){
+    const promise=request(multimodalPath(id),{signal:AbortSignal.timeout(12000)}).then(value=>{
+      if(key!==reportKey(id))throw new DOMException("Account changed","AbortError");
+      if((collectionVersions.get(key)||0)!==version)throw new DOMException("Collection changed","AbortError");
+      return storeCollection(key,value);
+    },error=>{if((collectionVersions.get(key)||0)===version&&[401,403,404].includes(error.status))collectionCache.delete(key);throw error;}).finally(()=>{if(collectionReads.get(key)===promise)collectionReads.delete(key);});
+    collectionReads.set(key,promise);
+  }
+  const pending=collectionReads.get(key);
+  if(!signal)return pending;
+  // Cancelling the view must not cancel a shared prefetch. Never apply its result to an unmounted view.
+  return new Promise((resolve,reject)=>{const abort=()=>reject(new DOMException("Navigation cancelled","AbortError"));if(signal.aborted)return abort();signal.addEventListener("abort",abort,{once:true});pending.then(resolve,reject).finally(()=>signal.removeEventListener("abort",abort));});
 }
-export const saveMultimodalDetails = (id, body) => request(`${multimodalPath(id)}/details`, { method: "PUT", body: JSON.stringify(body) });
+export function invalidateMultimodal(id){const key=reportKey(id);collectionVersions.set(key,(collectionVersions.get(key)||0)+1);collectionReads.delete(key);collectionCache.delete(key);}
+export function prefetchMultimodal(id){if(id&&!cachedMultimodal(id))void getMultimodal(id).catch(()=>{});}
+export function prefetchAnalysisReport(id){if(id&&!cachedAnalysisReport(id))void getAnalysisReport(id).catch(()=>{});}
+export const saveMultimodalDetails = (id, body) => {
+  const key=reportKey(id);
+  return request(`${multimodalPath(id)}/details`, { method: "PUT", body: JSON.stringify(body) }).then(value=>{if(key===reportKey(id))rememberMultimodal(value);return value;});
+};
 export const saveReportDelivery = (id, mode) => request(`${multimodalPath(id)}/delivery`, { method: "PUT", body: JSON.stringify({ mode }) });
-export const abandonMultimodal = id => request(`${multimodalPath(id)}/abandon`, { method: "POST" });
+export const abandonMultimodal = id => {invalidateMultimodal(id);return request(`${multimodalPath(id)}/abandon`, { method: "POST" });};
 export const retryMultimodalEmail = id => request(`${multimodalPath(id)}/retry-email`, { method: "POST" });
 export const beginMultimodal = id => request(`/api/analysis-sessions/${encodeURIComponent(id)}`, { method: "POST" });
 
@@ -92,7 +131,7 @@ export const saveFocusAttempt = (record, keepalive = false) => request("/api/beh
 const checkpointPath = "/api/focus-checkpoints";
 export const listFocusCheckpoints = () => request(checkpointPath);
 export const startFocusCheckpoint = (assessmentId,protocolVersion) => request(checkpointPath, {
-  method:"POST", body:JSON.stringify({assessment_id:assessmentId,protocol_version:protocolVersion}),
+  method:"POST", body:JSON.stringify({assessment_id:assessmentId,protocol_version:protocolVersion,claim_new:true}),
 });
 export const claimFocusCheckpoint = checkpoint => request(`${checkpointPath}/${checkpoint.attempt_id}/claim`, {
   method:"POST", body:JSON.stringify({revision:checkpoint.revision}),
@@ -125,5 +164,32 @@ export async function downloadVerifiedCognitivePdf(id, source) {
   return downloadCognitiveReport(id, await response.blob());
 }
 
-export const getReportVisual = (report, params, signal) =>
-  request(`/api/reports/${encodeURIComponent(report)}/visuals?${new URLSearchParams(params)}`, {signal});
+// Share immutable visual summaries between the report and its local explanation.
+// Only memory, account-partitioned, bounded; never cache failed requests or MRI slices.
+const visualCache=new Map(), visualReads=new Map();
+let visualGeneration=0;
+export function getReportVisual(report,params,signal){
+  const path=`/api/reports/${encodeURIComponent(report)}/visuals?${new URLSearchParams(params)}`;
+  if(!["eeg","mri-summary"].includes(params.kind))return request(path,{signal});
+  if(signal?.aborted)return Promise.reject(new DOMException("Navigation cancelled","AbortError"));
+  const key=reportKey(path),generation=visualGeneration;
+  const valid=()=>key===reportKey(path)&&generation===visualGeneration;
+  const hit=visualCache.get(key);
+  if(hit && Date.now()-hit.time<120000)return Promise.resolve(hit.value).then(value=>{if(!valid()||signal?.aborted)throw new DOMException("View changed","AbortError");return value;});
+  if(!visualReads.has(key)){
+    const pending=request(path,{signal:AbortSignal.timeout(45000)}).then(value=>{
+      if(!valid())throw new DOMException("Account changed","AbortError");
+      visualCache.set(key,{time:Date.now(),value});
+      while(visualCache.size>8)visualCache.delete(visualCache.keys().next().value);
+      return value;
+    }).finally(()=>{if(visualReads.get(key)===pending)visualReads.delete(key);});
+    visualReads.set(key,pending);
+  }
+  const pending=visualReads.get(key);
+  if(!signal)return pending.then(value=>{if(!valid())throw new DOMException("Account changed","AbortError");return value;});
+  return new Promise((resolve,reject)=>{
+    const abort=()=>reject(new DOMException("Navigation cancelled","AbortError"));
+    signal.addEventListener("abort",abort,{once:true});
+    pending.then(value=>{if(!valid()||signal.aborted)abort();else resolve(value);},reject).finally(()=>signal.removeEventListener("abort",abort));
+  });
+}

@@ -71,7 +71,7 @@ def save_session(request: BehavioralSession, authorization: str | None = Header(
     conn = connection()
     try:
         conn.execute("BEGIN IMMEDIATE")
-        assessment = conn.execute("SELECT participant_id,consent_status,analysis_type FROM assessment_sessions WHERE session_id=? AND owner_user_id=?", (request.assessment_session_id, user["user_id"])).fetchone()
+        assessment = conn.execute("SELECT participant_id,consent_status,analysis_type,consent_data_json FROM assessment_sessions WHERE session_id=? AND owner_user_id=?", (request.assessment_session_id, user["user_id"])).fetchone()
         if not assessment or assessment["participant_id"] != request.participant_id:
             raise HTTPException(status_code=404, detail="The selected participant assessment session was not found in this account.")
         if assessment["consent_status"] != "acknowledged":
@@ -124,11 +124,16 @@ def save_session(request: BehavioralSession, authorization: str | None = Header(
                                            request.completed_at, request.task_version)
                 conn.execute("UPDATE behavioral_sessions SET cognitive_pdf=? WHERE session_id=? AND owner_user_id=?",
                              (pdf, request.session_id, user["user_id"]))
+                if assessment["analysis_type"] == "cognitive":
+                    from cognitive_mail import enqueue_cognitive_mail
+                    enqueue_cognitive_mail(conn, request.assessment_session_id, request.session_id, user["user_id"], assessment["consent_data_json"])
             if assessment["analysis_type"] == "multimodal":
                 from model3_intake import browser_proxies_enabled, select_source
                 if browser_proxies_enabled():
                     select_source(conn, request.assessment_session_id, None)
         conn.commit()
+        from report_jobs import wake_worker
+        wake_worker()
     finally:
         conn.close()
     return {"saved": True, "task_session_id": request.session_id, "assessment_session_id": request.assessment_session_id, "status": request.status}

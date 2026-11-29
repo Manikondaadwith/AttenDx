@@ -21,8 +21,12 @@ export function amoebaSessionKey(token) {
   return null;
 }
 
+const EXPLANATION_KEY="attendx-amoeba-explanation-read";
+export function readExplanationSeen(sessionKey){try{const value=JSON.parse(sessionStorage.getItem(EXPLANATION_KEY));return new Set(sessionKey&&value?.sessionKey===sessionKey&&Array.isArray(value.ids)?value.ids:[]);}catch{return new Set();}}
+export function saveExplanationSeen(sessionKey,seen){if(sessionKey)try{sessionStorage.setItem(EXPLANATION_KEY,JSON.stringify({sessionKey,ids:[...seen].slice(-100)}));}catch{/* optional storage */}}
+export const explanationUnread=(explanation,id,seen)=>Boolean(explanation&&id&&!seen.has(id));
 export function clearAmoebaWindow() {
-  try { sessionStorage.removeItem(STORAGE_KEY); } catch { /* Storage is optional. */ }
+  try { sessionStorage.removeItem(STORAGE_KEY);sessionStorage.removeItem(EXPLANATION_KEY); } catch { /* Storage is optional. */ }
 }
 
 export function readAmoebaWindow(sessionKey) {

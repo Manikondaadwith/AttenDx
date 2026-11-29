@@ -1,0 +1,33 @@
+/* Native modal keeps keyboard focus and pointer input away from real assessment controls. */
+.ad-tour-dialog { position:fixed; inset:0; margin:0; padding:0; border:0; width:100%; height:100%; max-width:none; max-height:none; overflow:hidden; background:transparent; color:#243b34; }
+.ad-tour-dialog::backdrop { background:transparent; }
+.ad-tour-spotlight {position:absolute; border:2px solid #d2e8d5; border-radius:13px; box-shadow:0 0 0 200vmax rgba(16,32,26,.58); pointer-events:none;}
+.ad-tour-shade {position:absolute; inset:0; background:rgba(16,32,26,.58); pointer-events:none;}
+.ad-tour-panel {position:absolute; left:50%; transform:translateX(-50%); width:min(520px,calc(100% - 28px)); max-height:calc(100% - 28px); overflow:auto; box-sizing:border-box; padding:19px 22px; border:1px solid #dce3dc; border-radius:18px; background:#fcfcf8; box-shadow:0 14px 50px #10201a45; font-family:inherit;}
+.ad-tour-bottom {bottom:14px;bottom:max(14px,env(safe-area-inset-bottom));}
+.ad-tour-top {top:14px;top:max(14px,env(safe-area-inset-top));}
+.ad-tour-header {display:flex;align-items:center;justify-content:space-between;gap:8px;color:#527167;font-size:12px;font-weight:650;}
+.ad-tour-close {display:grid;place-items:center;background:transparent;border:0;border-radius:8px;color:#315b52;padding:5px;cursor:pointer;}
+.ad-tour-progress {display:flex;gap:4px;margin:7px 0 13px;}
+.ad-tour-progress span {height:3px;flex:1;border-radius:10px;background:#dce5de;}
+.ad-tour-progress span[data-filled="true"] {background:#315b52;}
+.ad-tour-panel h2 {font-size:clamp(19px,3vw,24px);line-height:1.2;color:#244b40;margin:0 0 8px;}
+.ad-tour-panel h2:focus {outline:none;}
+.ad-tour-panel p {margin:0;color:#40574d;font-size:14px;line-height:1.5;}
+.ad-tour-actions,.ad-tour-actions>div {display:flex;align-items:center;gap:8px;}
+.ad-tour-actions {margin-top:16px;justify-content:space-between;flex-wrap:wrap;}
+.ad-tour-actions button {font:inherit;font-size:13px;font-weight:650;display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:8px;cursor:pointer;}
+.ad-tour-skip {border:0;background:transparent;color:#526b60;}
+.ad-tour-back {border:1px solid #c8d6ce;background:transparent;color:#315b52;}
+.ad-tour-next {border:1px solid #315b52;background:#315b52;color:white;}
+.ad-tour-back:disabled {opacity:.4;cursor:default;}
+.ad-tour-dialog button:focus-visible {outline:2px solid #9f5a35;outline-offset:3px;}
+@media(max-width:480px){.ad-tour-panel{padding:15px;max-height:calc(100% - 20px);}.ad-tour-panel p{font-size:13px;}.ad-tour-actions button{padding:7px 9px;}}
+.ad-contact-page {display:flex;justify-content:center;align-items:flex-start;padding:clamp(20px,5vw,64px) 16px;}
+.ad-contact-card {width:min(100%,500px);background:var(--ad-surface,#fcfcf8);border:1px solid var(--ad-border,#dce3dc);border-radius:20px;padding:clamp(20px,4vw,32px);color:#29483d;box-sizing:border-box;}
+.ad-contact-card h2 {margin:12px 0 8px;font-size:23px;}
+.ad-contact-card p {font-size:14px;line-height:1.6;margin:0 0 17px;color:#50655b;}
+.ad-contact-email {display:inline-flex;align-items:center;gap:9px;max-width:100%;color:#315b52;font-weight:650;text-decoration:underline;overflow-wrap:anywhere;}
+.ad-contact-email svg {flex:none;}
+
+.ad-contact-list{display:grid;gap:10px}.ad-contact-person{display:grid;gap:6px;padding:12px 14px;border:1px solid #dce3dc;border-radius:12px;background:#fff}.ad-contact-person strong{font-size:15px}.ad-contact-person .ad-contact-email{font-size:13px}.ad-contact-card .ad-contact-note{font-size:12px;margin:16px 0 0}

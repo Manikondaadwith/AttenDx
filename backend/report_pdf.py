@@ -74,7 +74,7 @@ def render_pdf(report, created_at, report_id, artifact_dir=None):
                    else "ADHD pattern not identified" if report["decision"] == "NoDX" else "Classification unavailable")
         story = [
             Paragraph("Analysis results", heading),
-            *([para("This experimental model result uses browser-based cognitive estimates that differ from standardized measurements.")] if experimental else []),
+            *([para("Research result, not a clinical diagnosis.")] if experimental else []),
             table([("Analysis ID", report["session_id"]), ("Completed (UTC)", created_at[:19].replace("T", " ")),
                    ("Combined result", pattern), ("Experimental model score" if experimental else "Calibrated model score", score(report["score"],6)),
                    ("Decision threshold", str(report["threshold"]))]),
@@ -138,14 +138,14 @@ def render_pdf(report, created_at, report_id, artifact_dir=None):
             story.append(para(cog["provenance"]))
         for condition,summary in cog.get("attention",{}).items():
             hit,fa=summary.get("hit_rate"),summary.get("false_alarm_rate")
-            story.append(para(f"{condition.title()} attention: target hit rate {score(hit*100 if hit is not None else None,1)}%, false-alarm rate {score(fa*100 if fa is not None else None,1)}%, median hit time {score(summary.get('median_reaction_time'),1)} {cog.get('time_unit','source units')}."))
+            rt=summary.get('median_reaction_time')
+            rt_text=f"{score(rt,1)} {cog.get('time_unit','source units')}" if isinstance(rt,(int,float)) else "Not measured"
+            story.append(para(f"{condition.title()} attention: target hit rate {score(hit*100 if hit is not None else None,1)}%, false-alarm rate {score(fa*100 if fa is not None else None,1)}%, median hit time {rt_text}."))
         for task in ("focus","flexibility"):
             if cog.get(task,{}).get("metrics"):
                 story.append(table(cog[task]["metrics"]))
-        if experimental and (report.get("behavior_score_provenance") or {}).get("mri_acquisition") == "unknown_demo":
-            story.append(para("The MRI acquisition category was unavailable. This affects how the experimental result can be interpreted."))
         limits = [note for note in report.get("limitations", [])
-                  if not note.startswith(("Research use only.", "NoDX means", "Behavioral score source:"))]
+                  if not note.startswith(("Research use only.", "NoDX means", "Behavioral score source:", "Experimental demonstration:", "MRI acquisition category"))]
         if limits:
             story += [Paragraph("Research limitations", heading), *[para(note) for note in limits]]
         doc.build(story,onFirstPage=frame,onLaterPages=frame)
@@ -180,7 +180,7 @@ def render_pdf(report, created_at, report_id, artifact_dir=None):
             story.append(Paragraph("Attention by condition", heading))
             def value(item, key, decimals=0, factor=1, suffix=""):
                 n = item.get(key)
-                return f"{n*factor:.{decimals}f}{suffix}" if isinstance(n, (int, float)) else "Unavailable"
+                return f"{n*factor:.{decimals}f}{suffix}" if isinstance(n, (int, float)) else "Not measured"
             conditions = saat.get("conditions", {})
             columns = [conditions.get(key, {}) for key in ("sustained_attention", "inhibitory_control")]
             rows = [("Measure", "Sustained", "Impulsive")]

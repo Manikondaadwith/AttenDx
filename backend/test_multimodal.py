@@ -342,6 +342,25 @@ class MultimodalTests(unittest.TestCase):
             self.assertEqual(snapshot(), historical)
             self.assertEqual(self.client.post(route, headers=self.other, json=encode(pdf)).status_code, 404)
             self.assertEqual(self.client.post(route, headers=self.owner, json=encode(pdf.replace(b"%PDF-1", b"%PDF-2", 1))).status_code, 422)
+            legacy = self.client.post("/api/workspace-analyses", headers=self.owner, json={
+                "analysis_type": "cognitive", "cognitive_acknowledged": True,
+            }).json()
+            legacy_source, legacy_pdf = finish(legacy)
+            confirmation = "confirm-browser-" + legacy_source.removeprefix("browser-proxy-")
+            rows = self.client.get(self.path, headers=self.owner).json()["history"]
+            self.assertTrue(next(row for row in rows if row["source_id"]==confirmation)["requires_confirmation"])
+            verified = self.client.post(route, headers=self.owner, json=encode(legacy_pdf))
+            self.assertEqual(verified.json().get("confirmation_source"), confirmation, verified.text)
+            self.assertEqual(self.client.post(route, headers=self.other, json=encode(legacy_pdf)).status_code, 404)
+            self.assertEqual(self.client.post(route, headers=self.owner, json=encode(legacy_pdf.replace(b"%PDF-1", b"%PDF-2", 1))).status_code, 422)
+            self.assertEqual(self.client.post(self.path+"/cognitive-history/"+confirmation,headers=self.other).status_code,404)
+            self.assertEqual(self.client.post(self.path+"/cognitive-history/"+confirmation,headers=self.owner).status_code,200)
+            self.assertEqual(snapshot()["behavior"], fresh["behavior"])
+            self.assertEqual(self.client.post(route, headers=self.owner, json=encode(legacy_pdf)).json().get("compatible"),True)
+            with closing(auth.db()) as conn:
+                meta=json.loads(conn.execute("SELECT consent_data_json FROM assessment_sessions WHERE session_id=?",(legacy["session_id"],)).fetchone()[0])
+            self.assertEqual(meta["consent_version"],"attendx-focus-adult-v1")
+            self.assertEqual(meta["legacy_reuse_attested_age"],21.5)
             with closing(auth.db()) as conn, conn:
                 conn.execute("UPDATE multimodal_intake SET subject='other' WHERE session_id=?", (self.session_id,))
             self.assertEqual(self.client.post(history, headers=self.owner).status_code, 404)

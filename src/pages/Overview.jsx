@@ -39,20 +39,20 @@ export function WorkspaceLoading() {
   </main>;
 }
 
-export default function Overview({ name, sessions, reports, start, busy, onHistory, openReport, openCognitive }) {
+export default function Overview({ name, sessions, reports, start, busy, onHistory, openReport, openCognitive, onReportIntent }) {
   const initial = name?.trim().split(/\s+/u)[0] || "";
   const [first,...rest] = initial;
   const firstName = first ? first.toLocaleUpperCase() + rest.join("") : "";
   const recent = [
     ...reports.filter(report=>report.status==="completed").map(report=>({
       key:report.report_id, id:report.assessment_id, title:"Multimodal analysis", date:report.created_at,
-      modalities:"EEG · MRI · Cognition", open:()=>openReport(report.report_id),
+      modalities:"EEG · MRI · Cognition", open:()=>openReport(report.report_id), intent:()=>onReportIntent?.(report.report_id),
     })),
     ...cognitiveHistory(sessions,reports).map(session=>({
       key:session.session_id,id:session.session_id,title:"Cognitive assessment",date:session.behavioral.completed_at,
       modalities:"Cognition",open:()=>openCognitive(session.session_id),
     })),
-  ].sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).slice(0,4);
+  ].sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).slice(0,2);
   return <div className="ad-overview">
     <header className="ad-overview-welcome">
       <p className="ad-work-kicker">Your research workspace</p>
@@ -82,7 +82,7 @@ export default function Overview({ name, sessions, reports, start, busy, onHisto
       <header><h2 id="ad-recent-title">Your recent activity</h2><button type="button" onClick={onHistory}>View history <ArrowRight size={16}/></button></header>
       {recent.length ? <ul>{recent.map(item=><li key={item.key}><div><strong>{item.title}</strong><small>{item.id} · {item.modalities}</small></div>
         <time dateTime={item.date}>{item.date ? new Date(item.date).toLocaleDateString() : "Date unavailable"}</time>
-        <button type="button" onClick={item.open}>Report available <ArrowRight size={14}/></button></li>)}</ul>
+        <button type="button" onPointerEnter={item.intent} onFocus={item.intent} onClick={item.open}>Report available <ArrowRight size={14}/></button></li>)}</ul>
       : <div className="ad-empty-activity"><span><FileText size={19}/></span><div><strong>Nothing here just yet.</strong><p>Your completed analyses and reports will appear here.</p></div></div>}
     </section>
   </div>;

@@ -14,7 +14,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from amoeba_context import PRIVATE_TEXT, SYSTEM, workspace_context
+from amoeba_context import PRIVATE_TEXT, SYSTEM, workspace_context, status_answer, local_report_answer
+import re
 from auth import _bearer, _session_claims, user_from_token
 
 router = APIRouter(prefix="/api/amoeba", tags=["AMOEBA"])
@@ -81,7 +82,7 @@ def identity(authorization: str | None = Header(default=None)):
 
 
 def _public(turn):
-    return {key: turn[key] for key in ("id", "question", "answer", "status", "notice")}
+    return {**{key: turn[key] for key in ("id", "question", "answer", "status", "notice")}, "page":turn.get("context",{}).get("page"), "view_id":turn.get("view_id"), "stage":turn.get("context",{}).get("stage")}
 
 
 def _conversation(key, expires_at):
@@ -115,6 +116,7 @@ class TurnRequest(BaseModel):
     analysis_id: str | None = Field(default=None, max_length=80)
     resume_turn: str | None = Field(default=None, max_length=64)
     report_access: Literal["current", "compare"] | None = None
+    ui_stage: str | None = Field(default=None,max_length=32)
 
 
 class DraftRequest(BaseModel):
@@ -162,7 +164,10 @@ def _limited(owner):
 def _prompt(turns, turn):
     scope = turn["scope"]
     compatible = [row for row in turns if row is not turn
-                  and (row["scope"] is None or row["scope"] == scope)
+                  and not row.get("local_only")
+                  and row["scope"] == scope
+                  and row.get("view_id") == turn.get("view_id")
+                  and row.get("context") == turn.get("context")
                   and (not row.get("report_access") or row["report_access"] == turn.get("report_access"))]
     kept = []
     used = 0
@@ -271,8 +276,6 @@ async def _generate(conversation, turn):
 async def start_turn(request: Request, session=Depends(identity)):
     key, expires_at = session
     payload = await parse_request(request)
-    if not provider:
-        raise HTTPException(503, "AMOEBA is unavailable. The server AI provider needs configuration.")
     conversation = CONVERSATIONS.get(key)
     if conversation and conversation.task and not conversation.task.done():
         raise HTTPException(409, "AMOEBA is already generating a response.")
@@ -282,9 +285,19 @@ async def start_turn(request: Request, session=Depends(identity)):
     if PRIVATE_TEXT.search(message):
         raise HTTPException(422, "Remove identifying details and private measurements before sending.")
     previous = conversation.turns[-1] if conversation and conversation.turns else None
-    report_access = (previous.get("report_access") if previous and previous["id"] == payload.resume_turn
-                     else payload.report_access)
-    scope, context = await run_in_threadpool(workspace_context, key[0], payload.route, payload.analysis_id, report_access)
+    if payload.report_access is not None:
+        raise HTTPException(400, "Private report sharing is disabled. Ask about the current report without sharing it externally.")
+    report_access=None
+    if payload.resume_turn and previous and previous["id"]==payload.resume_turn and previous.get("report_access")!=report_access:
+        raise HTTPException(409,"Report-sharing permission changed. Ask a new question.")
+    scope, context = await run_in_threadpool(workspace_context, key[0], payload.route, payload.analysis_id, report_access, payload.ui_stage)
+    local_answer=None
+    if not payload.resume_turn and re.search(r"^(?:what(?: is|\'s) happening(?: right now| now)?|what should i do next|where am i|what screen am i on|what page am i on|what(?: is|\'s) the current (?:status|stage)|is my report ready|what(?: is|\'s) my analysis status)[?.! ]*$",message,re.I):
+        local_answer=status_answer(context)
+    elif not payload.resume_turn and payload.route=="Analysis" and payload.analysis_id and not report_access and re.search(r"\b(?:report|results?|classification|my (?:eeg|mri|cognitive|attention|focus|flexibility|score))\b",message,re.I):
+        local_answer=await run_in_threadpool(local_report_answer,key[0],payload.analysis_id,message)
+    if local_answer is None and not provider:
+        raise HTTPException(503,"AMOEBA is unavailable. The server AI provider needs configuration.")
     await run_in_threadpool(identity, request.headers.get("authorization"))
     # Recheck after awaiting the database read.
     conversation = CONVERSATIONS.get(key)
@@ -294,7 +307,9 @@ async def start_turn(request: Request, session=Depends(identity)):
         raise HTTPException(409, "This conversation has reached its session capacity.")
     existing = conversation.turns[-1] if conversation and conversation.turns else None
     if payload.resume_turn and (not existing or existing["id"] != payload.resume_turn
-                                or existing["scope"] != scope or existing["status"] in {*ACTIVE, "complete"}):
+                                or existing["scope"] != scope or existing.get("view_id")!=payload.analysis_id
+                                or existing.get("context")!=context or existing.get("report_access")!=report_access
+                                or existing["status"] in {*ACTIVE, "complete"}):
         raise HTTPException(409, "Open the original workspace page to continue this response.")
     _limited(key[0])
     conversation = _conversation(key, expires_at)
@@ -302,10 +317,14 @@ async def start_turn(request: Request, session=Depends(identity)):
         turn = existing
         turn["context"] = context
     else:
-        turn = {"id": uuid4().hex, "question": message, "answer": "", "scope":scope, "context":context, "report_access":report_access}
+        turn = {"id": uuid4().hex, "question": message, "answer": "", "scope":scope, "context":context, "report_access":report_access, "view_id":payload.analysis_id}
         conversation.turns.append(turn)
-    turn.update(status="thinking", notice="")
-    conversation.task = asyncio.create_task(_generate(conversation, turn))
+    if local_answer is not None:
+        turn.update(answer=local_answer,status="complete",notice="",local_only=True)
+        conversation.notify()
+    else:
+        turn.update(status="thinking", notice="")
+        conversation.task = asyncio.create_task(_generate(conversation, turn))
     return JSONResponse(_snapshot(conversation), status_code=202, headers=CACHE)
 
 

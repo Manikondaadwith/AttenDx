@@ -108,7 +108,12 @@ class FocusPersistenceTests(unittest.TestCase):
             with closing(TestClient(main.app)) as client:
                 parent=client.post("/api/workspace-analyses",headers=owner,json={"analysis_type":"cognitive","cognitive_acknowledged":True}).json()
                 checkpoint=client.post("/api/focus-checkpoints",headers=owner,json={
-                    "assessment_id":parent["session_id"],"protocol_version":RESEARCH_FOCUS_VERSION}).json()
+                    "assessment_id":parent["session_id"],"protocol_version":RESEARCH_FOCUS_VERSION,"claim_new":True}).json()
+                self.assertTrue(checkpoint["claimed"])
+                self.assertEqual(checkpoint["revision"],1)
+                reopened=client.post("/api/focus-checkpoints",headers=owner,json={"assessment_id":parent["session_id"],"protocol_version":RESEARCH_FOCUS_VERSION,"claim_new":True}).json()
+                self.assertFalse(reopened["claimed"])
+                self.assertEqual(reopened["revision"],1)
                 self.assertEqual(checkpoint["version"],RESEARCH_FOCUS_VERSION)
                 attention=[dict(task_name="saat",condition=condition,trial_index=i,is_scored=True,trial_valid=True,
                                 stimulus_position="upper" if i<=target else "lower")
@@ -118,13 +123,13 @@ class FocusPersistenceTests(unittest.TestCase):
                                        condition="incongruent",reaction_time_ms=675)
                                   for task,count in (("flanker",20),("card_sort",30)) for i in range(1,count+1)]
                 path=f"/api/focus-checkpoints/{checkpoint['attempt_id']}"
-                saved=client.put(path, headers=owner, json={"revision":0,"elapsed_ms":230000,"events":events})
+                saved=client.put(path, headers=owner, json={"revision":1,"elapsed_ms":230000,"events":events})
                 self.assertEqual(saved.json()["completed_tasks"],3,saved.text)
                 response=client.post("/api/behavioral-sessions",headers=owner,json={
                     "session_id":checkpoint["attempt_id"],"assessment_session_id":parent["session_id"],
                     "participant_id":parent["participant_id"],"task_version":RESEARCH_FOCUS_VERSION,
                     "status":"completed","started_at":"2025-01-01T00:00:00Z","completed_at":"2025-01-01T00:04:00Z",
-                    "checkpoint_revision":0,"data":{"events":events}})
+                    "checkpoint_revision":1,"data":{"events":events}})
                 self.assertEqual(response.status_code,200,response.text)
             with closing(auth.db()) as conn:
                 stored=json.loads(conn.execute("SELECT payload_json FROM behavioral_sessions").fetchone()[0])

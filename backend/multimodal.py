@@ -13,7 +13,7 @@ from auth import db
 from participants import current_user, session_summary
 from report_jobs import attachments_allowed, complete_tasks, public_app_url
 from model3_intake import COGNITION_BLOCKER, recording_assets, scientific_inputs, select_source
-from cognitive_reuse import PREFIX, decode_pdf, grant_browser_source, stored_browser_pdf, verify_browser_pdf
+from cognitive_reuse import PREFIX, decode_pdf, grant_browser_source, stored_browser_pdf, verify_browser_pdf, legacy_candidates, attest_legacy, CONFIRM_PREFIX
 from compatible_pdf import attach_signed_pdf
 
 router = APIRouter(prefix="/api/multimodal", tags=["multimodal"])
@@ -29,6 +29,7 @@ class Details(BaseModel):
     sex_male: Literal[0, 1]
     use: Literal["new", "existing", "unspecified"]
     adult_permission: bool = False
+    auto_report_email: bool = False
     guardian_permission: bool = False
     assent: bool = False
     authorized_use: bool = False
@@ -101,7 +102,7 @@ def collection(conn, session, owner):
         "history": [{"source_id": source["source_id"], "assessment_date": source["assessment_date"],
                      "assessment_id": source.get("origin_id"), "source_kind": source.get("source_kind"),
                      "pdf_available": bool(source["issued_pdf_sha256"] or source.get("pdf_available"))}
-                    for source in sources],
+                    for source in sources] + [{"source_id":CONFIRM_PREFIX+legacy["session_id"],"assessment_date":legacy["completed_at"],"assessment_id":legacy["origin_id"],"source_kind":"browser","pdf_available":False,"requires_confirmation":True} for legacy in legacy_candidates(conn,session,row,recording_assets(conn,session))],
         "history_reason": HISTORY_BLOCKER,
         "email_delivery": row["email_delivery"] if row else "disabled",
         "email_attachment_available": attachments_allowed(),
@@ -134,10 +135,14 @@ def save_details(session_id: str, body: Details, authorization: str | None = Hea
         marked_at = datetime.now(timezone.utc).isoformat()
         permission = {"consent_version": CONSENT_VERSION, "scope": "permission_attestation",
                       "age_group": "minor" if body.age < 18 else "adult", **body.model_dump(exclude={"age", "sex_male"})}
-        conn.execute("""INSERT INTO multimodal_intake(session_id,subject,age,sex_male,use)
-            VALUES (?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET subject=excluded.subject,age=excluded.age,
-            sex_male=excluded.sex_male,use=excluded.use,revision=revision+1""",
-            (session_id, body.subject, body.age, body.sex_male, body.use))
+        # Default delivery only for a newly disclosed adult self-assessment.
+        mode = "disabled"
+        if body.auto_report_email and body.subject == "self" and body.age >= 18 and public_app_url():
+            mode = "pdf_attachment" if attachments_allowed() else "secure_link"
+        conn.execute("""INSERT INTO multimodal_intake(session_id,subject,age,sex_male,use,email_delivery)
+            VALUES (?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET subject=excluded.subject,age=excluded.age,
+            sex_male=excluded.sex_male,use=excluded.use,email_delivery=excluded.email_delivery,revision=revision+1""",
+            (session_id, body.subject, body.age, body.sex_male, body.use, mode))
         conn.execute("""UPDATE assessment_sessions SET consent_status='acknowledged',consent_recorded_at=?,
             consent_data_json=?,updated_at=? WHERE session_id=?""", (marked_at, json.dumps(permission), int(time.time()), session_id))
         return collection(conn, owned_session(conn, session_id, owner), owner)
@@ -214,6 +219,8 @@ def use_cognitive_history(session_id: str, source_id: str, authorization: str | 
         conn.execute("BEGIN IMMEDIATE")
         require_cognitive_intake(conn, session_id, owner)
         session = owned_session(conn, session_id, owner)
+        if source_id.startswith(CONFIRM_PREFIX):
+            source_id=attest_legacy(conn,session,intake(conn,session_id),recording_assets(conn,session),source_id[len(CONFIRM_PREFIX):])
         _, sources, _, _ = scientific_inputs(conn, session)
         source = next((row for row in sources if row["source_id"] == source_id), None)
         if not source:
@@ -275,7 +282,11 @@ def match_cognitive_pdf(session_id, owner, pdf):
             raise HTTPException(422, "This report could not be verified for the current analysis.")
         if not complete_tasks(json.loads(row["payload_json"]), row["task_version"]):
             raise HTTPException(422, "This assessment is incomplete.")
-        return {"compatible": False, "reason": "Verified descriptive AttenDx report. " + COGNITION_BLOCKER}
+        for legacy in legacy_candidates(conn,session,intake(conn,session_id),recording_assets(conn,session)):
+            canonical=stored_browser_pdf(conn,owner,legacy['session_id'])
+            if canonical and canonical==pdf:
+                return {"compatible":False,"confirmation_source":CONFIRM_PREFIX+legacy['session_id'],"reason":"Confirm the original age and subject before reusing this report."}
+        return {"compatible": False, "reason": "Report verified but not compatible with the current participant, age or task protocol. Select a matching assessment or complete a new one."}
 
 
 @router.get("/{session_id}/cognitive-history/{source_id}/pdf")

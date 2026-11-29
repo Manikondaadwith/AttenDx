@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   amoebaDragBox, amoebaWindowBox, nearestAmoebaSize, amoebaSessionKey,
-  readAmoebaWindow, saveAmoebaWindow, clearAmoebaWindow,
+  readAmoebaWindow, saveAmoebaWindow, clearAmoebaWindow, readExplanationSeen, saveExplanationSeen, explanationUnread,
 } from "./amoebaWindow.js";
 
 test("positions and sizes stay inside the offset visual viewport", () => {
@@ -45,4 +45,12 @@ test("window preferences are partitioned by stable login ID and clearable", () =
   clearAmoebaWindow();
   assert.equal(readAmoebaWindow(key).size, 1);
   delete globalThis.sessionStorage;
+});
+
+
+test('explanation notification clears after reading, remains scoped to report and login, and clears on logout',()=>{
+  const data=new Map();globalThis.sessionStorage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+  try{const seen=readExplanationSeen('login-a');assert(explanationUnread('report summary','report-a',seen));seen.add('report-a');saveExplanationSeen('login-a',seen);
+    assert(!explanationUnread('same report','report-a',readExplanationSeen('login-a')));assert(explanationUnread('new report','report-b',readExplanationSeen('login-a')));assert(explanationUnread('summary','report-a',readExplanationSeen('login-b')));assert(!explanationUnread(null,'report-a',seen));clearAmoebaWindow();assert.equal(readExplanationSeen('login-a').size,0);
+  }finally{delete globalThis.sessionStorage;}
 });

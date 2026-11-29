@@ -298,7 +298,7 @@ def run_next(conn):
     now = time.time()
     lease = now + 300
     conn.execute("BEGIN IMMEDIATE")
-    job = conn.execute("""SELECT j.* FROM report_jobs j WHERE (j.status='queued' OR (j.status='running' AND j.lease_until<=?))
+    job = conn.execute("""SELECT j.* FROM report_jobs j WHERE j.kind<>'cognitive_mail' AND (j.status='queued' OR (j.status='running' AND j.lease_until<=?))
         AND (j.kind<>'multimodal' OR NOT EXISTS (
             SELECT 1 FROM report_jobs active WHERE active.kind='multimodal'
             AND active.status='running' AND active.lease_until>?
@@ -419,7 +419,8 @@ def _serve():
     with closing(db()) as conn:
         while not _stop.is_set():
             try:
-                if run_next(conn) or deliver_next(conn):
+                from cognitive_mail import deliver_cognitive_next
+                if deliver_cognitive_next() or run_next(conn) or deliver_next(conn):
                     continue
             except sqlite3.Error:
                 conn.rollback()

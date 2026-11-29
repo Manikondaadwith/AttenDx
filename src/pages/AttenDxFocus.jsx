@@ -54,7 +54,7 @@ const ratio=value=>Number.isFinite(value)?nice(value*100,"%"):"Unavailable";
 function Results({ data, assessmentId, pdf, linked, saving, error, onRetry, onDownload, onDone, onDiscard }) {
   const totals=data.saat?.totals;
   const metrics=[
-    ["SAAT target hit rate", ratio(totals?.hitRate)], ["Median SAAT hit time",nice(totals?.medianReactionTimeMs," ms")],
+    ["SAAT target hit rate", ratio(totals?.hitRate)], ["Median SAAT hit time",Number.isFinite(totals?.medianReactionTimeMs)?nice(totals.medianReactionTimeMs," ms"):"Not measured"],
     ["Flanker accuracy",ratio(data.flanker?.attendx_flanker_accuracy_overall)],
     ["Card Sort accuracy",ratio(data.card_sort?.attendx_dccs_accuracy_overall)],
   ];
@@ -64,10 +64,10 @@ function Results({ data, assessmentId, pdf, linked, saving, error, onRetry, onDo
     {assessmentId && <p className="focus-detail">Assessment {assessmentId}</p>}
     <dl>{metrics.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     {totals && <p className="focus-detail">{totals.omissions} missed targets · {totals.falseAlarms} false alarms</p>}
-    {saving && <p role="status">Saving your assessment and preparing the PDF…</p>}
+    {saving && <p role="status">Saving your assessment…</p>}
     {error && <p role="alert">{error} <button className="focus-link" onClick={onRetry}>Retry</button></p>}
     <div className="focus-actions">
-      <button className={linked?"focus-secondary":"focus-primary"} disabled={!pdf} onClick={onDownload}><Download size={16}/> Download PDF</button>
+      <button className={linked?"focus-secondary":"focus-primary"} disabled={saving || Boolean(onDiscard) || (!assessmentId)} onClick={onDownload}><Download size={16}/> Download PDF</button>
       <button className={linked?"focus-primary":"focus-secondary"} disabled={saving || Boolean(onDiscard)} onClick={()=>onDone(true)}>{linked?"Continue to analysis":"Done"}{linked && <ArrowRight size={16}/>}</button>
     </div>
     {onDiscard && <button className="focus-link focus-detail" onClick={onDiscard}>Continue later</button>}
@@ -142,7 +142,7 @@ function AssessmentProgress({ startedAt, priorElapsed, completed, taskCompleted,
   </dl>;
 }
 
-export default function AttenDxFocus({ parent, linked=false, onCreate, onActivityChange, onSaved, onDone, onResumeLinked }) {
+export default function AttenDxFocus({ parent, linked=false, onCreate, onActivityChange, onSaved, onDone, onResumeLinked, autoReportEmail=true }) {
   const [phase,setPhase]=useState(parent?.behavioral?.report_available && !linked?"results":"landing");
   const [taskIndex,setTask]=useState(0);
   const [trialIndex,setTrial]=useState(0);
@@ -159,6 +159,10 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
   const [dialogError,setDialogError]=useState("");
   const [draftError,setDraftError]=useState("");
   const [cognitiveAge,setCognitiveAge]=useState("");
+  const [guardian,setGuardian]=useState(false);
+  const [assent,setAssent]=useState(false);
+  const [authorized,setAuthorized]=useState(false);
+  const minor=cognitiveAge.trim()!=="" && Number(cognitiveAge)<18;
   const run=useRef(null);
   const pending=useRef(false);
   const input=useRef(null);
@@ -212,10 +216,11 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
       if (nextRecord && !run.current?.saved) {
         await saveFocusAttempt(nextRecord);
         if (run.current) {run.current.saved=true;run.current.release?.();}
-        await refreshDrafts();
+        void refreshDrafts();
         onSaved?.(id);
       }
-      await loadPdf(id);
+      if (!nextRecord) await loadPdf(id);
+      else if (mounted.current) setPdf(null);
     } catch {
       if(mounted.current) setError(run.current?.saved || !nextRecord
         ? "The assessment is saved. The PDF could not be prepared."
@@ -281,13 +286,19 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
     pending.current=true;setSaving(true);setError("");
     try {
       const age = cognitiveAge.trim() === "" ? null : Number(cognitiveAge);
-      if (!linked && age !== null && (!Number.isFinite(age) || age < 18 || age > 120)) {
-        throw new Error("Enter an age from 18 to 120 or leave it blank.");
+      if (!linked && (age===null || !Number.isFinite(age) || age < 5 || age > 120)) {
+        throw new Error("Enter the participant’s age at assessment (5–120).");
       }
-      const session=linked?parent:await onCreate(age);
+      if (!linked && age<18 && !(guardian && assent && authorized)) throw new Error("Guardian permission, participant assent and authorized use are required.");
+      const session=linked?parent:await onCreate(age,{guardian,assent,authorized});
       const checkpoint=await startFocusCheckpoint(session.session_id,RESEARCH_FOCUS_VERSION);
       if(!mounted.current) return;
-      if(checkpoint.created) await openAttempt(checkpoint);
+      if(checkpoint.created && checkpoint.claimed){
+        const release=await acquireAttempt(checkpoint.attempt_id);
+        if(!release)throw new Error("This assessment is already open in another tab.");
+        if(!mounted.current){release();return;}
+        await adopt(checkpoint,release);
+      } else if(checkpoint.created) await openAttempt(checkpoint);
       else setRecovery(checkpoint);
     } catch (reason) {if(mounted.current)setError(reason.message);}
     finally {pending.current=false;if(mounted.current)setSaving(false);}
@@ -565,17 +576,22 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
         <p>One continuous assessment exploring how you focus, respond and adapt.</p>
         {linked && <p className="focus-detail">Part of your current multimodal analysis.</p>}
         {!linked && !activeDraft && <label className="focus-detail focus-reuse-age">
-          Your age (optional for future reuse)
-          <input type="number" min="18" max="120" step="any" inputMode="decimal"
-            value={cognitiveAge} onChange={event=>setCognitiveAge(event.target.value)}/>
+          Participant age (years)
+          <input type="number" min="5" max="120" step="any" inputMode="decimal"
+            value={cognitiveAge} onChange={event=>{setCognitiveAge(event.target.value);setGuardian(false);setAssent(false);setAuthorized(false);}}/>
         </label>}
-        <button className="focus-primary" disabled={saving} onClick={start}>{saving?"Preparing…":activeDraft?"Continue assessment":"Start assessment"} <ArrowRight size={17}/></button>
+        {!linked && !activeDraft && minor && <fieldset className="focus-detail" style={{display:"grid",gap:8,border:"1px solid #cad8cf",borderRadius:10,padding:12}}><legend>Parent or guardian permission</legend>
+          <label><input type="checkbox" checked={guardian} onChange={e=>setGuardian(e.target.checked)}/> I am the parent or legal guardian managing this account and give permission for this assessment and storage of the results.</label>
+          <label><input type="checkbox" checked={assent} onChange={e=>setAssent(e.target.checked)}/> The child understands the activity, agrees to participate and can stop at any time.</label>
+          <label><input type="checkbox" checked={authorized} onChange={e=>setAuthorized(e.target.checked)}/> I confirm that this use is authorized under the applicable research and privacy requirements.</label>
+        </fieldset>}
+        <button className="focus-primary" disabled={saving || (!linked && !activeDraft && minor && !(guardian && assent && authorized))} onClick={start}>{saving?"Preparing…":activeDraft?"Continue assessment":"Start assessment"} <ArrowRight size={17}/></button>
         <small>130 research trials · About 3–5 minutes</small>
       </div>
       <StimulusArt/>
     </section>
-    <p className="focus-detail">Research use only. Browser scores are experimental and do not qualify as standardized Model 3 inputs. Results and trial responses are saved to your account.</p>
-    {!linked && <p className="focus-detail">Starting confirms you are taking the assessment yourself, are 18 or older and agree to take part.</p>}
+    <p className="focus-detail">Research use only. Results and trial responses are saved to your account.</p>
+    {!linked && <p className="focus-detail"> {minor ? "A guardian must manage this assessment. The report is saved in the account; automatic email and cross-assessment reuse are not enabled for minors." : "Starting confirms you are taking the assessment yourself and agree to take part."} {!minor && autoReportEmail ? " Your completed PDF is automatically emailed to your verified account. Attachments may be retained or forwarded; use a private account." : !minor ? " Automatic report email is off for new assessments in this browser." : ""}</p>}
     {linked && phase!=="results" && <button className="focus-link" onClick={onDone}>Back to analysis</button>}
     {phase!=="results" && error && <p role="alert">{error}</p>}
     {!linked && <InProgress entries={drafts} onContinue={entry=>{
@@ -601,7 +617,7 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
         <button className="focus-primary" disabled={saving} onClick={()=>discardAttempt(discard.attempt_id,discard.revision)}>Discard assessment</button></div>
     </Dialog>}
     {phase==="results" && <Results data={data} assessmentId={record?.assessment_session_id || parent?.session_id} linked={linked} pdf={pdf} saving={saving} error={error}
-      onRetry={()=>finish(record)} onDiscard={record && !run.current?.saved && error && !saving ? leaveResults : undefined} onDownload={()=>downloadCognitiveReport(record?.assessment_session_id || parent.session_id,pdf)} onDone={done}/>}
+      onRetry={()=>finish(record)} onDiscard={record && !run.current?.saved && error && !saving ? leaveResults : undefined} onDownload={()=>downloadCognitiveReport(record?.assessment_session_id || parent.session_id,pdf).catch(reason=>setError(reason.message))} onDone={done}/>}
   </section>;
 }
 

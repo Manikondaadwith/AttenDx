@@ -74,6 +74,7 @@ def summary(row, include_events=False):
 class StartRequest(BaseModel):
     assessment_id: str = Field(min_length=1, max_length=80)
     protocol_version: Literal["attendx-focus-short-v2","attendx-focus-research-v3"] = SHORT_FOCUS_VERSION
+    claim_new: bool = False
 
 
 class ClaimRequest(BaseModel):
@@ -114,7 +115,9 @@ def start_checkpoint(body: StartRequest, authorization: str | None = Header(defa
         if not created:
             attempt = conn.execute("SELECT attempt_id FROM focus_checkpoints WHERE assessment_id=?",
                                    (body.assessment_id,)).fetchone()[0]
-        return dict(summary(owned_checkpoint(conn, attempt, owner), bool(created)), created=bool(created))
+        if created and body.claim_new:
+            conn.execute("UPDATE focus_checkpoints SET revision=revision+1 WHERE attempt_id=?",(attempt,))
+        return dict(summary(owned_checkpoint(conn, attempt, owner), bool(created)), created=bool(created), claimed=bool(created and body.claim_new))
 
 
 @router.post("/{attempt_id}/claim")

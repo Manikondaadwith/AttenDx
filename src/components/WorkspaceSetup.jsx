@@ -78,7 +78,7 @@ export default function WorkspaceSetup({ accountId, onComplete, onSignOut }) {
           <input type="checkbox" role="switch" aria-label="Show me around" aria-describedby="workspace-tour-help"
             checked={tour} disabled={busy} onChange={event => updateDraft({tour: event.target.checked})}/>
           <span><strong>Show me around</strong><small id="workspace-tour-help">
-            {tour ? "Begin with a quick interactive tour." : "Go directly to your workspace."}
+            {tour ? "Take a quick guided tour — no uploads or tasks required." : "Go directly to your workspace."}
           </small></span>
         </label>
         {error && <p role="alert" className="ad-onboarding-error">{error}</p>}
@@ -101,7 +101,7 @@ export default function WorkspaceSetup({ accountId, onComplete, onSignOut }) {
         </summary>
         <div className="ad-onboarding-amoeba-copy">
           <h2>Adaptive Multimodal Overview and Evidence-Based Assistance</h2>
-          <p>Amoeba will help you navigate AttenDx, understand assessment concepts and explore the research behind your results. It does not read private participant measurements.</p>
+          <p>Amoeba will help you navigate AttenDx, understand assessment concepts and explore the research behind your results. It can explain saved reports within AttenDx. Sharing report summaries with the external AI provider is optional.</p>
           <p className="ad-onboarding-amoeba-note">Available when you need it. Always optional.</p>
         </div>
       </details>

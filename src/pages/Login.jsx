@@ -398,6 +398,7 @@ export default function Login({ onLogin, onResearch }) {
               </>}
               {signingIn && <button type="button" className="ad-public-link ad-access-recovery-link" disabled={submitting} onClick={() => changeMode("reset")}>Forgot password?</button>}
               {!detailsStage && <button type="button" className="ad-public-link ad-access-terms-link" onClick={openTerms}>Terms and conditions</button>}
+              <div data-attendx-public-legal="true" style={{display:"flex",flexWrap:"wrap",justifyContent:"center",gap:"4px 14px",fontSize:"0.78rem",marginTop:"8px"}}><a className="ad-public-link" href="/about.html">About</a><a className="ad-public-link" href="/privacy-policy.html">Privacy policy</a><a className="ad-public-link" href="/terms-of-service.html">Terms of service</a></div>
             </div>
           </div>
         </div>

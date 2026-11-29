@@ -70,7 +70,7 @@ class AmoebaTests(unittest.IsolatedAsyncioTestCase):
                 (report_id,run_id,owner_user_id,participant_id,session_id,model_version,created_at,report_json)
                 VALUES ('private-report',?,?,?,?,'AMFN-Model-3','2026-11-29','{}')""", run)
         _, report_context = amoeba.workspace_context("owner", "Analysis", "private-report")
-        self.assertEqual(report_context, {"page": "Analysis", "report_available": True, "classification_available": True})
+        self.assertEqual(report_context, {"page": "Analysis", "report_available": True, "classification_available": True,"stage":"report_ready"})
         for route, foreign_id in (("Analysis progress", job_id), ("Analysis", "private-report")):
             denied = await self.client.post("/api/amoeba/turn", headers=self.other,
                 json={"message": "Show progress", "route": route, "analysis_id": foreign_id})
@@ -94,7 +94,28 @@ class AmoebaTests(unittest.IsolatedAsyncioTestCase):
                               "owner@example.invalid", "Private owner"):
             self.assertNotIn(private_value, prompts[0])
 
-    async def test_report_opt_in_comparison_and_prompt_history_are_account_scoped(self):
+    async def test_current_stage_status_and_stale_prompt_exclusion(self):
+        analysis=participants.create_workspace_analysis(participants.AnalysisCreate(analysis_type="multimodal"),self.owner["Authorization"])
+        identifier=analysis["session_id"]
+        multimodal.save_details(identifier,multimodal.Details(subject="self",age=21,sex_male=0,use="new",adult_permission=True),self.owner["Authorization"])
+        request={"route":"Multimodal analysis","analysis_id":identifier}
+        prompts=[]
+        async def generation(messages):
+            prompts.append(messages);yield "Earlier file instructions." if len(prompts)==1 else "New explanation.","stop"
+        with patch.object(amoeba,"_provider_events",generation):
+            response=await self.client.post("/api/amoeba/turn",headers=self.owner,json=request|{"message":"Explain the current procedure","ui_stage":"uploading_eeg"})
+            self.assertEqual(response.status_code,202,response.text)
+            await self.client.get("/api/amoeba/stream",headers=self.owner)
+            with closing(auth.db()) as conn,conn:
+                conn.execute("""INSERT INTO report_jobs(job_id,session_id,owner_user_id,fingerprint,inputs_json,created_at,status,phase) VALUES ('job',?,?,'fixture','{}','2026-11-29','running','preprocessing_mri')""",(identifier,"owner"))
+            response=await self.client.post("/api/amoeba/turn",headers=self.owner,json=request|{"message":"What is happening right now?","ui_stage":"uploading_eeg"})
+            self.assertEqual(response.status_code,202,response.text)
+            turn=response.json()["turns"][-1];self.assertEqual(turn["stage"],"processing");self.assertIn("preprocessing MRI",turn["answer"]);self.assertIn("do not need to upload",turn["answer"]);self.assertEqual(len(prompts),1)
+            response=await self.client.post("/api/amoeba/turn",headers=self.owner,json=request|{"message":"Explain the scientific pipeline"})
+            self.assertEqual(response.status_code,202,response.text);await self.client.get("/api/amoeba/stream",headers=self.owner)
+            self.assertNotIn("Earlier file instructions",str(prompts[1]));self.assertNotIn("do not need to upload the recordings again",str(prompts[1][1:]));self.assertIn("preprocessing_mri",prompts[1][0]["content"])
+
+    async def test_report_sharing_disabled_and_local_answer_is_account_scoped(self):
         def create_report(report_id, owner, headers, date, score, subject="self"):
             session = participants.create_workspace_analysis(
                 participants.AnalysisCreate(analysis_type="multimodal"), headers["Authorization"])
@@ -121,29 +142,27 @@ class AmoebaTests(unittest.IsolatedAsyncioTestCase):
         create_report("unrelated", "other", self.other, "2026-11-28", .98)
         route = "/api/amoeba/turn"
         request = {"message": "Explain my results", "route": "Analysis", "analysis_id": "current"}
-        unavailable = await self.client.post(route, headers=self.other, json=request | {"report_access": "compare"})
-        self.assertEqual(unavailable.status_code, 404)
-        no_authority = await self.client.post(route, headers=self.owner, json=request | {
-            "analysis_id": "other-subject", "report_access": "current"})
-        self.assertEqual(no_authority.status_code, 409)
-        prompts = []
-
+        denied = await self.client.post(route, headers=self.other, json=request)
+        self.assertEqual(denied.status_code,404)
+        for mode in ("current", "compare"):
+            blocked = await self.client.post(route, headers=self.owner, json=request | {"report_access":mode})
+            self.assertEqual(blocked.status_code,400)
+        prompts=[]
         async def generation(messages):
             prompts.append(messages)
-            yield "Shared values are research measurements.", "stop"
-
-        with patch.object(amoeba, "_provider_events", generation):
-            for mode in ("compare", None):
-                response = await self.client.post(route, headers=self.owner, json=request | {"report_access": mode})
-                self.assertEqual(response.status_code, 202, response.text)
-                await self.client.get("/api/amoeba/stream", headers=self.owner)
-        shared = prompts[0][0]["content"].split("Verified workspace status: ", 1)[1]
-        summaries = json.loads(shared)["shared_report_summary"]
-        self.assertEqual((summaries["current"]["score"], summaries["previous"]["score"]), (.41, .31))
-        self.assertEqual(summaries["current"]["cognition"]["flanker"], {"accuracy": .8, "median_ms": 456, "trials": 20})
-        self.assertNotIn("private-path", shared)
-        self.assertNotIn("shared_report_summary", str(prompts[1]))
-        self.assertNotIn("Shared values", str(prompts[1]))
+            yield "General educational information.", "stop"
+        with patch.object(amoeba,"_provider_events",generation):
+            response=await self.client.post(route,headers=self.owner,json=request)
+            self.assertEqual(response.status_code,202,response.text)
+            self.assertIn("Model score 0.410",response.json()["turns"][-1]["answer"])
+            self.assertEqual(prompts,[])
+            response=await self.client.post(route,headers=self.owner,json=request|{"message":"What is ADHD?"})
+            self.assertEqual(response.status_code,202)
+            await self.client.get("/api/amoeba/stream",headers=self.owner)
+        self.assertEqual(len(prompts),1)
+        self.assertNotIn("shared_report_summary",str(prompts[0]))
+        self.assertNotIn("Model score 0.410",str(prompts[0]))
+        self.assertNotIn("private-path",str(prompts[0]))
 
     async def test_stops_preserve_partial_output_and_history_is_session_specific(self):
         started = asyncio.Event()

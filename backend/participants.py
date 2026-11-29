@@ -36,7 +36,11 @@ class SessionCreate(BaseModel):
 class AnalysisCreate(BaseModel):
     analysis_type: str = Field(pattern="^(multimodal|cognitive)$")
     cognitive_acknowledged: bool = False
-    cognitive_age: float | None = Field(default=None, ge=18, le=120, allow_inf_nan=False)
+    auto_report_email: bool = False
+    cognitive_age: float | None = Field(default=None, ge=5, le=120, allow_inf_nan=False)
+    guardian_acknowledged: bool = False
+    child_assent: bool = False
+    authorized_use: bool = False
 
 
 class ConsentRecord(BaseModel):
@@ -145,6 +149,9 @@ def create_assessment_session(request: SessionCreate, authorization: str | None 
 @router.post("/api/workspace-analyses", status_code=201)
 def create_workspace_analysis(request: AnalysisCreate, authorization: str | None = Header(default=None)):
     owner = current_user(authorization)["user_id"]
+    minor = request.analysis_type == "cognitive" and request.cognitive_age is not None and request.cognitive_age < 18
+    if minor and not (request.cognitive_acknowledged and request.guardian_acknowledged and request.child_assent and request.authorized_use):
+        raise HTTPException(422, "Guardian permission, participant assent and authorized use are required.")
     analysis_id = "ADX-" + uuid.uuid4().hex[:16].upper()
     participant_id = "PT-" + uuid.uuid4().hex[:16].upper()
     now = datetime.now(timezone.utc)
@@ -160,8 +167,13 @@ def create_workspace_analysis(request: AnalysisCreate, authorization: str | None
                 (analysis_id, participant_id, owner, now.isoformat(), timestamp, timestamp, request.analysis_type))
             if request.analysis_type == "cognitive" and request.cognitive_acknowledged:
                 permission = {"age_group": "adult", "adult_acknowledged": True,
-                              "consent_version": "attendx-focus-adult-v1"}
-                if request.cognitive_age is not None:
+                              "consent_version": "attendx-focus-adult-v1",
+                              "auto_report_email": request.auto_report_email}
+                if minor:
+                    permission = {"consent_version":"attendx-focus-minor-v1", "age_group":"minor", "adult_acknowledged":False,
+                                  "guardian_acknowledged":True, "child_assent":"yes", "authorized_use":True,
+                                  "cognitive_age":request.cognitive_age, "auto_report_email":False}
+                elif request.cognitive_age is not None:
                     permission.update(consent_version="attendx-focus-self-v2", cognitive_age=request.cognitive_age)
                 conn.execute("""UPDATE assessment_sessions SET consent_status='acknowledged',
                     consent_recorded_at=?,consent_data_json=? WHERE session_id=? AND owner_user_id=?""",

@@ -4,7 +4,10 @@ import { ArrowUp, Check, Copy, Minus, Square } from "lucide-react";
 import AmoebaMark from "./AmoebaMark.jsx";
 import { useAmoebaDraft } from "./useAmoebaDraft.js";
 import { useAmoebaWindow } from "./useAmoebaWindow.js";
+import { readExplanationSeen, saveExplanationSeen, explanationUnread } from "../services/amoebaWindow.js";
 import { amoebaActive, amoebaRequest, readAmoebaEvents } from "../services/amoebaClient.js";
+import { getReportVisual } from "../services/participantRepository.js";
+import { explainReport } from "../services/explainReport.js";
 import "./workspace-amoeba.css";
 
 const AmoebaMessage = lazy(() => import("./AmoebaMessage.jsx"));
@@ -22,11 +25,38 @@ function CopyAnswer({ answer }) {
   </button>;
 }
 
-export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey, token }) {
+export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey, token, currentReport, liveStage }) {
   const [open, setOpen] = useState(false);
-  const [sharing, setSharing] = useState(null);
-  const scopedSharing = sharing?.reportId === analysisId && route === "Analysis" ? sharing.mode : null;
-  const suggested = route === "Analysis" ? ["Explain this report", "Compare with my previous report"]
+  const [reviewed,setReviewed]=useState(null);
+  const [reviewing,setReviewing]=useState(false);
+  const [seen,setSeen]=useState(()=>readExplanationSeen(sessionKey));
+  const reportRef=useRef(currentReport);reportRef.current=currentReport;
+  const reportAvailable=Boolean(currentReport);
+  useEffect(()=>{
+    setReviewed(null);setReviewing(false);
+    if(route!=="Analysis"||!analysisId||!reportAvailable)return;
+    const controller=new AbortController();
+    const report=reportRef.current;
+    if(!seen.has(analysisId))setReviewing(true);
+    const load=kind=>getReportVisual(analysisId,{kind},controller.signal).catch(()=>null);
+    Promise.all([
+      report.visualizations?.eeg?load("eeg"):null,
+      report.visualizations?.mri?.gray?.influence?load("mri-summary"):null
+    ]).then(([eeg,mri])=>{
+      if(controller.signal.aborted)return;
+      setReviewed({id:analysisId,text:explainReport(report,eeg,mri)});
+      setReviewing(false);
+    });
+    return()=>controller.abort();
+  },[route,analysisId,reportAvailable,sessionKey]);
+  const explanation=currentReport && reviewed?.id===analysisId && route==="Analysis"?reviewed.text:null;
+  const unread=explanationUnread(explanation,analysisId,seen);
+  useEffect(()=>{
+    if(!open||hidden||!unread)return;
+    setSeen(previous=>new Set([...previous,analysisId].slice(-100)));
+  },[open,hidden,unread,analysisId,sessionKey]);
+  useEffect(()=>saveExplanationSeen(sessionKey,seen),[sessionKey,seen]);
+  const suggested = route === "Analysis" ? []
     : route === "Analysis progress" || route === "Multimodal analysis" ? ["What is happening right now?", "What should I do next?"]
     : route === "Cognitive assessment" ? ["How do these tasks work?"] : ["Where can I find my reports?"];
   const [turns, setTurns] = useState([]);
@@ -51,6 +81,8 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
   const history = useRef(null);
   const loaded = useRef(false);
   const latest = turns.at(-1);
+  // Scope the visible transcript to this exact view. Earlier-stage turns are labelled, not presented as current status.
+  const visibleTurns=turns.filter(turn=>turn.page===route && (turn.view_id||null)===(analysisId||null));
   const generating = submitting || amoebaActive(latest?.status);
 
   const connect = useCallback(async () => {
@@ -101,7 +133,6 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
   }, [connect, restoreDraft]);
 
   useEffect(() => {
-    loadConversation();
     return () => {
       history.current?.abort();
       history.current = null;
@@ -109,6 +140,7 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
       stream.current?.abort();
     };
   }, [loadConversation]);
+  useEffect(()=>{if(visible&&!loaded.current)loadConversation();},[visible,loadConversation]);
 
   function positionScroll() {
     const element = transcript.current;
@@ -151,18 +183,6 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
     return () => clearTimeout(timer);
   }, [flash]);
 
-  useEffect(() => {
-    setSharing(null);
-    if (route !== "Analysis" || !analysisId) return;
-    const explain = () => {
-      setOpen(true);
-      setDraft("Explain my current report in plain language.");
-      setTimeout(() => composer.current?.focus(), 0);
-    };
-    window.addEventListener("attendx-explain-report", explain);
-    return () => window.removeEventListener("attendx-explain-report", explain);
-  }, [route, analysisId, setDraft]);
-
   function close() {
     setOpen(false);
     setHover(false);
@@ -184,17 +204,16 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
     try {
       const response = await amoebaRequest("/turn", {
         method: "POST", signal: controller.signal, token: credential.current,
-        body: { message: resumeTurn ? "" : draft.trim(), route, analysis_id: analysisId || null, resume_turn: resumeTurn || null, report_access: resumeTurn ? null : scopedSharing },
+        body: { message: resumeTurn ? "" : draft.trim(), route, analysis_id: analysisId || null, ui_stage:liveStage || null, resume_turn: resumeTurn || null, report_access: null },
       });
       const { turns } = await response.json();
       if (controller.signal.aborted) return;
       if (!resumeTurn) {
         if (submittedDraft === draftRef.current) setDraft("", true);
-        setSharing(null);
       }
       floating.saveScroll(transcript.current?.scrollTop || 0, true);
       setTurns(turns);
-      connect();
+      if(amoebaActive(turns.at(-1)?.status))connect();
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason.message);
     } finally {
@@ -210,7 +229,7 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
     } catch (reason) { setError(reason.message); }
   }
 
-  const logoState = generating && !disconnected
+  const logoState = reviewing ? "thinking" : unread && !generating ? "complete" : generating && !disconnected
     ? latest?.status === "responding" ? "responding" : "thinking"
     : flash?.state || (latest?.status === "complete" || latest?.status === "stopped" ? "complete" : "idle");
   const launcherState = hover && (logoState === "idle" || logoState === "complete") ? "hover" : logoState;
@@ -218,11 +237,11 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
   return createPortal(<div className="ad-amoeba-floating" hidden={hidden}
     onKeyDown={event => { if (event.key === "Escape" && visible) { event.stopPropagation(); close(); } }}>
     <button ref={launcher} type="button" className="ad-amoeba-launch" style={panelStyle(floating.launcherBox)}
-      aria-label="Ask Amoeba" aria-expanded={visible} aria-controls="workspace-amoeba-panel" onClick={toggle}
+      aria-label={unread?"View your explanation":reviewing?"Reviewing results":"Ask Amoeba"} aria-expanded={visible} aria-controls="workspace-amoeba-panel" onClick={toggle}
       onPointerEnter={event => { if (event.pointerType !== "touch") setHover(true); }} onPointerLeave={() => setHover(false)}
       onFocus={event => { if (event.target.matches(":focus-visible")) setHover(true); }} onBlur={() => setHover(false)}>
       <AmoebaMark size={floating.compact ? 56 : 68} state={hidden ? "idle" : launcherState}/>
-      <span aria-hidden="true" className="ad-amoeba-tooltip">Ask Amoeba</span>
+      <span aria-hidden="true" className="ad-amoeba-tooltip" style={(reviewing||unread)&&!visible?{opacity:1,visibility:"visible"}:undefined}>{reviewing?"Reviewing results…":unread?"View your explanation":"Ask Amoeba"}</span>
     </button>
     <section className="amoeba-chat" hidden={!visible} inert={visible ? undefined : ""}
       data-compact={floating.compact} data-interacting={floating.interacting}
@@ -246,20 +265,23 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
         floating.saveScroll(element.scrollTop, element.scrollHeight - element.scrollTop - element.clientHeight < 56);
       }}>
         <div className="amoeba-messages" ref={messages}>
+          {explanation && <article className="amoeba-turn"><strong>Your report overview</strong><Suspense fallback={<p style={{whiteSpace:"pre-wrap"}}>{explanation}</p>}><AmoebaMessage>{explanation}</AmoebaMessage></Suspense><small>Based on the saved report · Processed locally</small></article>}
           {!floating.privacySeen && <aside className="amoeba-first-use" aria-label="Amoeba privacy notice">
             <p>Amoeba sends messages to Groq for AI processing. Leave out private or participant information.</p>
             <button type="button" onClick={() => { floating.dismissPrivacy(); composer.current?.focus(); }}>Got it</button>
           </aside>}
+          {generating && latest && !visibleTurns.some(turn=>turn.id===latest.id) && <p className="amoeba-loading">Finishing an earlier conversation. <button type="button" onClick={stop}>Stop response</button></p>}
           {loading && <p className="amoeba-loading" role="status">Opening conversation…</p>}
-          {!loading && !turns.length && !error && <div className="amoeba-greeting"><AmoebaMark size={110}/><p>How can I help?</p></div>}
-          {turns.map(turn => <article className="amoeba-turn" key={turn.id}>
+          {!loading && !visibleTurns.length && !error && !explanation && <div className="amoeba-greeting"><AmoebaMark size={110}/><p>How can I help?</p></div>}
+          {visibleTurns.map(turn => <article className="amoeba-turn" key={turn.id}>
+            {turn.stage && liveStage && turn.stage!==liveStage && route!=="Analysis" && <small>Earlier stage · {turn.stage.replaceAll("_"," ")}</small>}
             <p className="amoeba-question">{turn.question}</p>
             {turn.answer && <Suspense fallback={<p className="amoeba-plain-answer">{turn.answer}</p>}><AmoebaMessage>{turn.answer}</AmoebaMessage></Suspense>}
             {turn.status === "thinking" && !turn.answer && <p className="amoeba-loading" role="status">Waiting for Amoeba…</p>}
             {!amoebaActive(turn.status) && <div className="amoeba-turn-actions">
               {turn.answer && <CopyAnswer answer={turn.answer}/>}
               {turn.notice && <small role="status">{turn.notice}</small>}
-              {turn.notice && turn.id === latest?.id && <button type="button" onClick={() => send(turn.id)} disabled={submitting}>{turn.answer ? "Continue response" : "Retry response"}</button>}
+              {turn.notice && turn.id === latest?.id && (!liveStage || turn.stage===liveStage || route==="Analysis") && <button type="button" onClick={() => send(turn.id)} disabled={submitting}>{turn.answer ? "Continue response" : "Retry response"}</button>}
             </div>}
           </article>)}
           {disconnected && <p className="amoeba-notice" role="alert">The response stream disconnected. <button type="button" onClick={connect}>Reconnect</button></p>}
@@ -272,16 +294,6 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
             setDraft(question); composer.current?.focus();
           }}>{question}</button>)}
         </div>}
-        {route === "Analysis" && analysisId && <label className="amoeba-report-access">
-          Share a report summary with Groq for this reply
-          <select disabled={generating} value={scopedSharing || ""} onChange={event => {
-            setSharing(event.target.value ? {reportId: analysisId, mode: event.target.value} : null);
-          }}>
-            <option value="">No sharing</option>
-            <option value="current">Current self-assessment</option>
-            <option value="compare">Current and previous eligible self-assessments</option>
-          </select>
-        </label>}
         <div className="amoeba-composer">
           <textarea ref={composer} value={draft} onChange={event => setDraft(event.target.value)} aria-label="Ask Amoeba" placeholder="Ask Amoeba..."
             rows={1} maxLength={6000} aria-describedby="amoeba-help-footer" onKeyDown={event => {

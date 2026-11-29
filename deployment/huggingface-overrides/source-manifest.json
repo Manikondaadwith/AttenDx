@@ -1,0 +1,25 @@
+{
+  "hashes": {
+    "account_delete.py": "7f5f87206d109649bc5d551fef460a9866a7938f1e08f8947c191bf84d16b8ee",
+    "amoeba.py": "78f7d3d29fec4024cf032d9f1879cfcd1d90f6b3d5864bfa0e9ea73cf83f7adc",
+    "amoeba_context.py": "06eac4a2b26530210713ce1d4ef392c82fb079485d0f3f15f33780585bd8d8a1",
+    "app.py": "709cd58f6456865ad2677465e8b2da29ab29c896b058d1933c3e41e36688e52b",
+    "assessment_policy.py": "f8fda41712d7063d8265be76947ae9410d733defc43502aee69ec8f8337e89f1",
+    "auth.py": "a700c370e358fde886930982ab903dd6d84b77bd3789ed065cf53938fffcba88",
+    "behavioral.py": "61582504ce303e4a053a6931ac6c7427a4a8f7cecbdc288890d5963e49eafdfa",
+    "cognitive_mail.py": "fcfb25ea2126275c3438863983aedab04bd13ba6cc76160d3152d14d7899d0c9",
+    "cognitive_reuse.py": "dc0b095fa71bd6afdab7319d37b7fe86e99ac09ec852579a90ade25827bf4682",
+    "focus_checkpoints.py": "8fc7d3ed128d311046ebeae1f239a99d7fb534639e02d0ae52907a2cf6f21638",
+    "multimodal.py": "d208e7c8a62017d6179f82caf9df0ee8674fb5a11f2532a838e659ff705fd977",
+    "participants.py": "b6c9ed13c7c5337ee74c2bd1a6e419d09ae985e78d628861f6d6cae3faba7f98",
+    "pilot_gateway.py": "d81c51dcd27132e4bb1c6fe37af69c54f88698fe24a92b5f108619233eb98597",
+    "public/assets/attendx-logo-symbol.png": "4ec42cb5773193d67d4a53574f6ec9d90d1c4035b27869b55dad2b26283a19eb",
+    "recording_uploads.py": "8940a4fe8dafda34b6ba5d6f8e6fbb41bca555c69a27fce8f83e9d5ebbb88c8d",
+    "report_jobs.py": "319d2e3f19a245358b9340dd9ede44a856042c456b77e47ba3973de29329e221",
+    "report_pdf.py": "c32778320d35294eb38a9d9857fee4c6f25a601f44e6a3394b2e9089be561a38",
+    "scientific_upload.py": "ba504e91dec9fce6d7c3ebb285c1e4d7080b6af973e2c49b309071b5776b51f1",
+    "turso_probe.py": "4aef3daeb2f073fe21121321eb390572a703298a65d0eed87b5970a337f0722f"
+  },
+  "revision": "d4ece71e4868db7b647c5728cd4a5cdb4bbf0102",
+  "space": "manikondaadwith/attendx-backend"
+}

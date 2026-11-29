@@ -143,6 +143,7 @@ export default function EvidenceBrief({ onBack, embedded = false }) {
       <section id="limitations" className="ad-brief-section ad-brief-limitations" aria-labelledby="ad-limitations-title">
         <div className="ad-brief-section-heading"><h2 id="ad-limitations-title">Limitations</h2></div>
         <p>The reported results describe performance on the studied Healthy Brain Network cohort. Historical test results informed architecture finalization, and the limited number of participants with no assigned diagnosis affects the reliability of class-specific estimates. Independent multimodal generalization and clinical validation remain necessary before broader clinical use.</p>
+        <p>AttenDx browser tasks provide experimental proxies rather than the original standardized HBN SAAT and NIH Toolbox measurements. Browser-derived results are not independent validation of paper performance. When MRI acquisition category is unavailable, acquisition indicators are set to zero outside the validated acquisition contract. These demonstration inputs and results should be interpreted cautiously.</p>
       </section>
     </Content>
   </div>;

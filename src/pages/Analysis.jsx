@@ -6,7 +6,7 @@ import { Activity, ArrowLeft, Brain, Download, FileText, Printer, Mail } from "l
 import { SliceCanvas } from "../components/ReportIllustrations.jsx";
 import { ResearchEvidence } from "./EvidenceBrief.jsx";
 import "./report.css";
-import { getAnalysisJob, getAnalysisReport } from "../services/participantRepository.js";
+import { getAnalysisJob, getAnalysisReport, cachedAnalysisReport } from "../services/participantRepository.js";
 
 export async function downloadSavedReport(item) {
   const reportId = item.report_id || item.id;
@@ -136,7 +136,7 @@ function AcquiredData({ report }) {
 }
 
 export default function Analysis({ reportId, onOpenSession, onBack, onReportLoaded }) {
-  const [item, setItem] = useState(null);
+  const [item, setItem] = useState(()=>cachedAnalysisReport(reportId));
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
   async function download() {
@@ -151,12 +151,12 @@ export default function Analysis({ reportId, onOpenSession, onBack, onReportLoad
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    setItem(null);
+    setItem(cachedAnalysisReport(reportId));
     setError("");
     if (reportId) {
       getAnalysisReport(reportId).then(value => {
         if (active) setItem(value);
-      }).catch(reason => { if (active) setError(reason.message || "The report is unavailable."); });
+      }).catch(reason => { if (active) {setItem(null);onReportLoaded?.(null);setError(reason.message || "The report is unavailable.");} });
     }
     return () => { active = false; };
   }, [reportId, attempt]);

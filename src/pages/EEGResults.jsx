@@ -115,7 +115,7 @@ function Scale({ limit }) {
   </aside>;
 }
 
-function BandPower({ data, condition }) {
+function BandPower({ data, condition, loading, failed }) {
   const summary = data?.summary?.[condition];
   return <article className="eeg-card eeg-power">
     <CardHeading icon={ChartNoAxesColumnIncreasing} explanation="Mean across accepted electrodes. Each fraction is band power divided by total power from 1 to 30 Hz. The fractions need not add to 100%.">Frequency-band power</CardHeading>
@@ -131,7 +131,7 @@ function BandPower({ data, condition }) {
           </div>;
         })}
       </div>
-    </> : <p className="eeg-unavailable">No stored band-power summary.</p>}
+    </> : <p className="eeg-unavailable">{loading ? "Loading frequency-band power…" : failed ? "Could not load band-power measurements. Retry above." : "No stored band-power summary."}</p>}
   </article>;
 }
 
@@ -159,7 +159,10 @@ function Influence({ explanation }) {
 
 export default function EEGResults({ id, loader, visual, sensitivity }) {
   const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(Boolean(visual));
+  const available = Boolean(visual);
+  const [loading, setLoading] = useState(available);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [condition, setCondition] = useState("EC");
   const [selected, setSelected] = useState(null);
   const [hovered, setHovered] = useState(null);
@@ -167,14 +170,15 @@ export default function EEGResults({ id, loader, visual, sensitivity }) {
   const tooltipId = useId();
   useEffect(() => {
     setData(null);
-    setLoading(Boolean(visual));
-    if (!visual) return;
+    setFailed(false);
+    setLoading(available);
+    if (!available) return;
     const controller = new AbortController();
     (loader || getReportVisual)(id, { kind: "eeg" }, controller.signal).then(payload => {
       if (!controller.signal.aborted) { setData(payload); setLoading(false); }
-    }).catch(() => { if (!controller.signal.aborted) setLoading(false); });
+    }).catch(() => { if (!controller.signal.aborted) { setFailed(true); setLoading(false); } });
     return () => controller.abort();
-  }, [id, loader, visual]);
+  }, [id, loader, available, attempt]);
   const current = data?.conditions?.[condition] ? condition : Object.keys(data?.conditions ?? {})[0];
   const values = data?.conditions?.[current] ?? emptyValues;
   const sensors = useMemo(() => (data?.sensors ?? []).filter(s => Number.isFinite(s.x) && Number.isFinite(s.y)), [data]);
@@ -207,10 +211,10 @@ export default function EEGResults({ id, loader, visual, sensitivity }) {
       </div>
       <div className="eeg-inspection-slot">{sensor && <ElectrodeTooltip id={tooltipId} sensor={sensor}
         measurement={values[sensor.id]} band={inspected.band}/>}</div>
-      </> : <p className="eeg-unavailable" role="status">{loading ? "Loading EEG measurements…" : "No scalp measurements are stored for this report."}</p>}
+      </> : <div className="eeg-unavailable" role="status" style={{minHeight: loading ? "180px" : undefined}}>{loading ? "Loading EEG measurements…" : failed ? "Could not load EEG measurements." : "No scalp measurements are stored for this report."}{failed && <button type="button" className="secondary-button" onClick={() => setAttempt(n=>n+1)}>Retry measurements</button>}</div>}
     </article>
     <div className="eeg-lower">
-      <BandPower data={data} condition={current}/>
+      <BandPower data={data} condition={current} loading={loading} failed={failed}/>
       <Influence explanation={explanation}/>
     </div>
     {finding && <aside className="eeg-key-finding"><Target aria-hidden="true" size={25}/><h3>Key finding</h3><p>{finding}</p></aside>}
