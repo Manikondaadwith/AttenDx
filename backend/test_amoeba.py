@@ -161,12 +161,26 @@ class AmoebaTests(unittest.IsolatedAsyncioTestCase):
                 ("What does that mean?", "Model score 0.410"),
                 ("What about my focus?", "Accuracy 80.0%"),
                 ("Tell me more", "Accuracy 80.0%"),
+                ("What are my NIH7 scores?", "No verified original NIH7 scores"),
                 ("Do I have ADHD?", "cannot tell you whether you have ADHD"),
                 ("Compare with the previous assessment", "can’t compare"),
             ):
                 answer = await self.client.post(route, headers=self.owner, json=request | {"message": question})
                 self.assertEqual(answer.status_code, 202, answer.text)
                 self.assertIn(expected, answer.json()["turns"][-1]["answer"])
+            self.assertEqual(prompts, [])
+            def verified_nih_display(_conn, _row, _identifier, report):
+                return {**report, "behavior_score_provenance": {"kind": "original_hbn_nih7"},
+                        "cognition": {"focus": {"metrics": [["NIH7 Flanker score", 89.1]]},
+                                      "flexibility": {"metrics": [["NIH7 Card Sort score", 91.2]]}}}
+            with patch.object(participants, "enrich_original_nih_display", verified_nih_display):
+                answer = await self.client.post(route, headers=self.owner,
+                    json=request | {"message": "Where are my NIH scores?"})
+                self.assertEqual(answer.status_code, 202, answer.text)
+                output = answer.json()["turns"][-1]["answer"]
+                self.assertIn("NIH7 Flanker score 89.1", output)
+                self.assertIn("NIH7 Card Sort score 91.2", output)
+                self.assertNotIn("Model score", output)
             self.assertEqual(prompts, [])
             response=await self.client.post(route,headers=self.owner,json=request|{"message":"What is ADHD?"})
             self.assertEqual(response.status_code,202)

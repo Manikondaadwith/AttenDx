@@ -292,6 +292,11 @@ def report_question_topics(question, previous_topics=()):
             return previous_topics
         return ("overview",) if re.search(r"\b(?:this|that|it)\b", q) else ()
     report_ref = re.search(r"\b(?:report|results?)\b", q)
+    if re.search(r"\bnih(?:7|[ -]toolbox)?\b", q) and (
+        report_ref or re.search(r"\b(?:my|mine|this|that)\b", q)
+        or (previous_topics and re.match(r"^(?:and|what about|how about)\b", q))
+    ):
+        return ("nih",)
     if report_ref and topics:
         return topics
     if report_ref and not re.search(r"\b(?:research|study|historical|validation|published)\b", q):
@@ -357,13 +362,21 @@ def local_report_answer(owner, identifier, topics):
         a=summary["cognition"].get(key,{})
         if a:lines.append(f"**{label}.** Accuracy {pct(a.get('accuracy'))}.")
     cognition = report.get("cognition") or {}
+    nih_lines = []
     if (report.get("behavior_score_provenance") or {}).get("kind") == "original_hbn_nih7":
         for task, label, score in (("focus", "Focus", "NIH7 Flanker score"),
                                    ("flexibility", "Flexibility", "NIH7 Card Sort score")):
             for name, value in (cognition.get(task) or {}).get("metrics", []):
                 if name == score and re.fullmatch(r"\d+(?:\.\d+)?", str(value)):
-                    lines.append(f"**{label}.** {score} {value}.")
-    if "overview" not in topics:
+                    nih_lines.append(f"**{label}.** {score} {value}.")
+    if "nih" in topics:
+        lines = nih_lines or [
+            "No verified original NIH7 scores are available in this report. Browser-task results are not NIH7 scores."
+        ]
+    elif "overview" in topics:
+        lines.extend(nih_lines)
+    else:
+        lines.extend(nih_lines)
         labels = {
             "score": ("**Combined result.",),
             "diagnosis": ("**Combined result.",),
