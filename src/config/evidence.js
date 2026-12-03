@@ -9,16 +9,6 @@ export const cohorts = {
   historical: { label: "Historical test", adhd: 69, nodx: 11 },
 };
 
-export const modelDescriptions = {
-  EEG_A: "Residual neural network with a linear skip and a small nonlinear branch. Uses 37 eyes-closed spectral features plus missingness indicators.",
-  EEG_B: "Class-balanced regularized logistic regression with the same 74 transformed EEG inputs as EEG_A.",
-  MRI_C: "Regional gray-matter residual classifier blended with a metadata logistic regression.",
-  MRI_D: "Multiple-kernel SVM combining global DCT, atlas and grid gray matter, MedicalNet embeddings, and metadata.",
-  MRI_VBM: "Regularized logistic regression on 256 fold-selected gray-matter voxels, blended with a metadata score.",
-  BEH_E: "Regularized discriminant analysis with five fitted impulsivity measures and verified NIH Flanker and Card Sort scores.",
-  BEH_F: "Regularized logistic regression using the five fitted impulsivity measures.",
-};
-
 /** @typedef {{eeg: number, mri: number, behavior: number}} ModalityScores */
 /** @typedef {{configurationId: string, baseScores: ModalityScores, rawFusionScore: number, standardizedScore: number, calibratedScore: number, calibratedThreshold: number}} InferenceEvidence */
 

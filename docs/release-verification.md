@@ -6,9 +6,9 @@
 - The public Vercel landing page returned HTTP 200 and the public `/api/health` endpoint returned HTTP 200 with status `online`. These responses do not identify the deployed revisions or prove inference readiness; a later gateway probe did not return before its timeout.
 - Prior synchronized release IDs reported in the handoff: GitHub `4a518c0280f5a4970972f3d2a1d9d95498570f36`, private Space `3e7575c4c8c25fc0a89f7ca5236818ab9c2e6835`, Vercel `dpl_FnHGPWdfBnQkyeQwTVTry2jWPV84`. Treat these as historical references, not current rollback targets.
 
-## Confirmed release blocker
+## Pre-release blocker (resolved)
 
-The private Space manifest still has old SHA-256 values for the checked-in overrides `amoeba.py` and `amoeba_context.py`. The Amoeba module is also absent from the current upload file list. The guarded publisher checks candidate hashes before applying changes. Do not bypass this check or use the historical base revision as the deployment parent. The scientific `amfn/pipeline.py` matched its recorded manifest hash.
+Before the approved update, the private Space manifest had old SHA-256 values for the checked-in overrides `amoeba.py` and `amoeba_context.py`. Amoeba was also missing from the upload list. The guarded publisher checks candidate hashes before applying changes. Do not bypass this check or use the historical base revision as the deployment parent. The scientific `amfn/pipeline.py` matched its recorded manifest hash.
 
 ## Before release
 

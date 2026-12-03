@@ -14,3 +14,5 @@ For a future update, audit the current private Space head, review the exact over
 Rollback target for this change: `3e7575c4c8c25fc0a89f7ca5236818ab9c2e6835`. If rollback is authorized and necessary, restore just the two Amoeba files from that revision in a single guarded commit, then check Space readiness and the gateway again. Do not reset the whole repository or restore old databases or artifacts. The frontend was already on the Git-based release; use a separately verified Vercel rollback target only if a frontend rollback is needed.
 
 See [release verification](../../docs/release-verification.md) for the production checks and limitations.
+
+The overlay’s API title and health response text now say AttenDx. These copy changes are checked into GitHub but are not part of the two-file Space patch documented above.

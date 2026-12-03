@@ -1,13 +1,16 @@
 import { useState } from "react";
 import { Activity, ArrowDown, ArrowLeft, ArrowRight, Brain, ClipboardList, Printer } from "lucide-react";
-import { candidates, cohorts, modelDescriptions, selectedResearchModel as model } from "../config/evidence.js";
+import { cohorts, selectedResearchModel as model } from "../config/evidence.js";
 import "./public-research-tokens.css";
 import "./public-research-brief.css";
 
 const streams = [
-  { key: "eeg", label: "Resting-state EEG", icon: Activity },
-  { key: "mri", label: "Structural MRI", icon: Brain },
-  { key: "behavior", label: "Cognitive measures", icon: ClipboardList },
+  { key: "eeg", label: "Resting-state EEG", approach: "Spectral classifier", icon: Activity,
+    description: "A residual neural network with a linear skip takes 37 eyes-closed spectral features, with fitted imputation, scaling and missingness indicators." },
+  { key: "mri", label: "Structural MRI", approach: "Gray matter and scan metadata", icon: Brain,
+    description: "Logistic regression on 256 training-selected gray-matter voxels and scan metadata is blended with a metadata-only logistic regression." },
+  { key: "behavior", label: "Cognitive performance", approach: "Two cognitive classifiers", icon: ClipboardList,
+    description: "An attention-only classifier uses five attention-task measures; a second classifier adds original Flanker and Card Sort scores. The two scores are averaged." },
 ];
 const metrics = { AUC: "ROC-AUC", PR_AUC: "Average precision", ACC: "Accuracy", BA: "Balanced accuracy", SENS: "Sensitivity", SPEC: "Specificity", F1: "ADHD F1", MACRO_F1: "Macro-F1" };
 const fixed = value => value.toFixed(2);
@@ -26,38 +29,32 @@ function ConfusionMatrix({ cohortKey, evidence, publicBrief = false }) {
 }
 
 export function ResearchEvidence() {
-  const [candidate, setCandidate] = useState(candidates[0]);
   const [selected, setSelected] = useState("eeg");
   const stream = streams.find(item => item.key === selected);
-  const classifiers = [candidate[selected]].flat();
   return <>
     <section className="ev-section" aria-labelledby="ev-pathway">
-      <div className="ev-section-head"><div><p className="ev-kicker">Model architecture</p><h2 id="ev-pathway">How the evidence comes together</h2></div>
-        <label>Research candidate <select value={candidate.id} onChange={event => setCandidate(candidates.find(item => item.id === event.target.value))}>
-          {candidates.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select></label></div>
+      <div className="ev-section-head"><div><p className="ev-kicker">AMFN Model 3</p><h2 id="ev-pathway">How the evidence comes together</h2></div></div>
       <div className="ev-streams" aria-label="Explore model inputs">
-        {streams.map(({ key, label, icon: Icon }) => <button type="button" key={key} aria-pressed={selected === key} onClick={() => setSelected(key)}><Icon size={22}/><span>{label}</span><strong>{[candidate[key]].flat().join(" + ")}</strong></button>)}
+        {streams.map(({ key, label, approach, icon: Icon }) => <button type="button" key={key} aria-pressed={selected === key} onClick={() => setSelected(key)}><Icon size={22}/><span>{label}</span><strong>{approach}</strong></button>)}
       </div>
       <div className="ev-connector" aria-hidden="true"><i/><i/><i/></div>
-      <div className="ev-fusion"><ArrowDown size={18}/><strong>{candidate.method === "MEAN" ? "Equal-mean fusion" : "Shrinkage-weighted fusion"}</strong><span>→</span><span>Standardization → calibration → {candidate.policy} threshold</span></div>
-      <div className="ev-annotation" aria-live="polite"><h3>{stream.label}</h3>{classifiers.map(id => <p key={id}><strong>{id}</strong> {modelDescriptions[id]}</p>)}
-        {selected === "behavior" && classifiers.length > 1 && <p>The two behavioral classifier scores are averaged before fusion. BEH_E still requires both NIH scores.</p>}
-        {selected === "mri" && <p>Metadata includes age, sex, acquisition site and intracranial volume. A structural scan is one part of the model input.</p>}</div>
-      <details className="ev-details"><summary>Frozen configuration and decision thresholds</summary>
-        <p className="ev-config">{candidate.id}</p>
-        <p>Standardized raw cutoff <strong>{candidate.threshold.standardized.toFixed(6)}</strong> · Calibrated study-score cutoff <strong>{candidate.threshold.calibrated.toFixed(6)}</strong></p>
+      <div className="ev-fusion"><ArrowDown size={18}/><strong>Shrinkage-weighted fusion</strong><span>→</span><span>Standardization → calibration → frozen cutoff</span></div>
+      <div className="ev-annotation" aria-live="polite"><h3>{stream.label}</h3><p>{stream.description}</p>
+        {selected === "behavior" && <p>Browser tasks are experimental proxies, not equivalent to the original research measurements.</p>}
+        {selected === "mri" && <p>Metadata includes age, sex, acquisition information and intracranial volume.</p>}</div>
+      <details className="ev-details"><summary>Frozen decision thresholds</summary>
+        <p>Standardized raw cutoff <strong>{model.threshold.standardized.toFixed(6)}</strong> · Calibrated study-score cutoff <strong>{model.threshold.calibrated.toFixed(6)}</strong></p>
         <p>Thresholds apply to their respective score scales. The historical test used the frozen final ensemble and cutoff. Development classifications used participant-averaged held-out decision margins.</p>
       </details>
     </section>
     <section className="ev-section" aria-labelledby="ev-cohort">
       <p className="ev-kicker">Frozen HBN experiment</p><h2 id="ev-cohort">Cohort evidence</h2>
-      <p>The shortlist was informed by historical test results. Fresh participant generalization remains untested. The final cohort excluded 13 development participants for severe EEG feature missingness.</p>
-      <table className="ev-metrics"><caption>{candidate.name} · aggregate performance</caption><thead><tr><th scope="col">Metric</th><th scope="col">Development</th><th scope="col">Historical test</th></tr></thead>
-        <tbody>{Object.entries(metrics).map(([key, label]) => <tr key={key}><th scope="row">{label}</th>{Object.keys(cohorts).map(split => <td key={split}>{percent(candidate[split][key])}</td>)}</tr>)}</tbody>
+      <p>Historical evaluation informed model selection. Fresh participant generalization remains untested. The final cohort excluded 13 development participants for severe EEG feature missingness.</p>
+      <table className="ev-metrics"><caption>AMFN Model 3 · aggregate performance</caption><thead><tr><th scope="col">Metric</th><th scope="col">Development</th><th scope="col">Historical test</th></tr></thead>
+        <tbody>{Object.entries(metrics).map(([key, label]) => <tr key={key}><th scope="row">{label}</th>{Object.keys(cohorts).map(split => <td key={split}>{percent(model[split][key])}</td>)}</tr>)}</tbody>
       </table>
-      <div className="ev-matrices">{Object.keys(cohorts).map(key => <ConfusionMatrix key={key} cohortKey={key} evidence={candidate[key]}/>)}</div>
-      <p className="ev-footnote">Source · Ultimate strict-310 experiment, DEV_TEST_COMPARISON.csv. The historical cohort included 11 NoDX participants.</p>
+      <div className="ev-matrices">{Object.keys(cohorts).map(key => <ConfusionMatrix key={key} cohortKey={key} evidence={model[key]}/>)}</div>
+      <p className="ev-footnote">The historical cohort included 11 NoDX participants.</p>
     </section>
   </>;
 }

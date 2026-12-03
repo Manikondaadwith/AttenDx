@@ -226,7 +226,7 @@ export default function Analysis({ reportId, onOpenSession, onBack, onReportLoad
     <AcquiredData report={report}/>
     <BehavioralReport behavioral={report.behavioral}/>
     <details className="rv-source ev-details"><summary>How to read the evidence</summary><p>The EEG view displays samples or an amplitude envelope from one channel. MRI slices show grayscale image intensity. Focus and Rule Shift describe responses during the browser tasks. Verified HBN SAAT and NIH measures are required for the frozen behavioral classifiers.</p></details>
-    <details className="rv-source ev-details"><summary>Frozen HBN research and architecture</summary><ResearchEvidence includeDemo={false}/></details>
+    <details className="rv-source ev-details"><summary>Frozen HBN research and architecture</summary><ResearchEvidence/></details>
     {goBack && <button className="secondary-button analysis-back-button" onClick={goBack}><ArrowLeft size={15}/>{returnText}</button>}
   </div>;
 }

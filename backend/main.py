@@ -45,7 +45,7 @@ async def lifespan(app):
 
 app = FastAPI(
     lifespan=lifespan,
-    title="NeuroScreen API",
+    title="AttenDx API",
     description="Backend for the AttenDx assessment platform",
     version="1.0.0"
 )
@@ -128,7 +128,7 @@ def valid_participant_id(participant_id: str) -> bool:
 @app.get("/")
 def home():
     return {
-        "message": "NeuroScreen backend is running"
+        "message": "AttenDx backend is running"
     }
 
 
@@ -136,7 +136,7 @@ def home():
 def health():
     return {
         "status": "online",
-        "message": "NeuroScreen backend connected successfully"
+        "message": "AttenDx backend connected successfully"
     }
 
 

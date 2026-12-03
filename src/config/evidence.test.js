@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { candidates, cohorts, modelDescriptions, recordingStatus, selectedResearchModel } from "./evidence.js";
+import { candidates, cohorts, recordingStatus, selectedResearchModel } from "./evidence.js";
 
 test("candidate architecture and metrics stay bound to the exact frozen recipe", () => {
   assert.deepEqual(candidates.map(candidate => candidate.id), [
@@ -11,7 +11,6 @@ test("candidate architecture and metrics stay bound to the exact frozen recipe",
   assert.deepEqual(candidates.map(candidate => (100 * candidate.historical.BA).toFixed(2)), ["71.15", "75.69", "80.04"]);
   for (const candidate of candidates) {
     assert(candidate.behavior.includes("BEH_E"));
-    for (const model of [candidate.eeg, candidate.mri, ...candidate.behavior]) assert(modelDescriptions[model]);
     for (const [split, counts] of Object.entries(cohorts)) {
       const { TP, FN, FP, TN, BA } = candidate[split];
       assert.equal(TP + FN, counts.adhd);
