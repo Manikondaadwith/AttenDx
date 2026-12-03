@@ -334,6 +334,9 @@ def status_answer(context):
     return "You are on the "+context["page"]+" page. Use the available workspace controls to continue."
 
 def local_report_answer(owner, identifier, topics):
+    # Older integrations pass the original question rather than resolved topics.
+    if isinstance(topics, str):
+        topics = report_question_topics(topics) or ("overview",)
     if "comparison" in topics:
         return "I can explain the report open on this page, but I can’t compare it with another report here. Open the earlier report from Analysis History to review it separately. Differences between reports are not proof of clinical change."
     # This response stays in AttenDx. It is never put into a Groq prompt.
