@@ -1,0 +1,3 @@
+# The sole exact package version independently verified from both archived fitted
+# artifacts; this is intentionally NOT a complete historical environment lock.
+scikit-learn==1.6.1

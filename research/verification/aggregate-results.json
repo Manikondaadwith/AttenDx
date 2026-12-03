@@ -1,0 +1,85 @@
+{
+  "archived_scores": {
+    "development_heldout_rows": 620,
+    "development_unique": 310,
+    "historical_rows": 80,
+    "historical_score_max_abs_delta": 1.1102230246251565e-16,
+    "historical_decisions_matched": 80,
+    "tie_rule": "below, at and above head-standardized tie cutoff checked",
+    "max_metric_abs_delta": {
+      "development": 8.326672684688674e-17,
+      "historical": 1.1102230246251565e-16
+    },
+    "metrics": {
+      "development": {
+        "TN": 33,
+        "FP": 11,
+        "FN": 95,
+        "TP": 171,
+        "AUC": 0.7445317840054683,
+        "PR_AUC": 0.9495321899858482,
+        "ACC": 0.6580645161290323,
+        "BA": 0.6964285714285714,
+        "SENS": 0.6428571428571429,
+        "SPEC": 0.75,
+        "MIN_SS": 0.6428571428571429,
+        "SS_GAP": 0.1071428571428571,
+        "PRECISION": 0.9395604395604396,
+        "NPV": 0.2578125,
+        "F1": 0.7633928571428571,
+        "F1_NODX": 0.38372093023255816,
+        "MACRO_F1": 0.5735568936877076,
+        "MCC": 0.2784589181783012,
+        "BRIER": 0.11252484761013569
+      },
+      "historical": {
+        "TN": 9,
+        "FP": 2,
+        "FN": 15,
+        "TP": 54,
+        "AUC": 0.7931488801054019,
+        "PR_AUC": 0.9529327141888018,
+        "ACC": 0.7875,
+        "BA": 0.8003952569169961,
+        "SENS": 0.782608695652174,
+        "SPEC": 0.8181818181818182,
+        "MIN_SS": 0.782608695652174,
+        "SS_GAP": 0.035573122529644285,
+        "PRECISION": 0.9642857142857143,
+        "NPV": 0.375,
+        "F1": 0.864,
+        "F1_NODX": 0.5142857142857142,
+        "MACRO_F1": 0.6891428571428571,
+        "MCC": 0.4514860336956696,
+        "BRIER": 0.09929207557156491
+      }
+    }
+  },
+  "archived_behavior": {
+    "cases": 310,
+    "fitted_members": 8,
+    "transforms_per_classifier": 2480,
+    "recovered_inputs": "archived outcome counts, hit log RT arrays, age and original NIH values",
+    "limitations": "Reconstructed count/order-independent input, not original trial order or held-out performance",
+    "classifiers": {
+      "attention_only": {
+        "feature_max_abs_delta": 2.4009683130543635e-12,
+        "probability_max_abs_delta": 9.181544413650045e-14,
+        "mean_of_8_max_abs_delta": 2.731148640577885e-14
+      },
+      "attention_plus_executive_function": {
+        "feature_max_abs_delta": 2.4009683130543635e-12,
+        "probability_max_abs_delta": 1.6109336087311021e-13,
+        "mean_of_8_max_abs_delta": 5.162537064506978e-14
+      }
+    }
+  },
+  "synthetic_mri": {
+    "synthetic_volumes": 3,
+    "fitted_members": 8,
+    "voxel_values": 224181,
+    "selected_voxels_per_member": 256,
+    "member_blend_max_abs_delta": 1.1102230246251565e-16,
+    "mean_of_8_max_abs_delta": 1.1102230246251565e-16
+  }
+}

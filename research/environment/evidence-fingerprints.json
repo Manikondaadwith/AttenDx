@@ -1,0 +1,67 @@
+{
+  "sha256_records": {
+    "original_eeg_pipeline_config": "1029307c333cf66a80316310e7f7d07ac0f3c3f47c2cac44bdebf6826acfd36d",
+    "historical_atlas_indexing_recipe": "47e95b5bce91eafc6cdb43c1fd60c67ecd4dfb72aba0697aad1adfff81aaaaf9",
+    "regional_cache_provenance_record": "55c924be8ecf02dccdcb4b117282c06419891fd82d31c47d533161d3f4c3aac2",
+    "exploratory_medicalnet_provenance_record": "edb9ee3473c35ac79b0022bc9a67d079d975eafb0ab6b14ba68a1f788dc43d0d",
+    "deep_cache_provenance_record": "4219db2ed67e14e49f2db6d50647c1d3941aee18fcb145337eec4ea10dca31e1",
+    "additional_84_eeg_pipeline_config": "7ac80923b66e18c880f13bc86d115883bf04cb6c57666467e5b000ae09bd3960",
+    "preprocessing_source_bundle": "3cc99efdfd3126502592140200a4a11e3df73277279542931cd7f0a9a255a5df",
+    "original_base_training_source": "6958796892919a0a188489fc541c0a94be4e1819906b604175bc12efca86f435",
+    "original_base_frozen_manifest": "ae1df84561f879f191abf09d6432bb5bf702c4801184fd7069c417075f07f241",
+    "original_base_model": "cd826e5a05ab4181c43f4c2117bae17d9302c32a5a3c86b9885ca3695b1a25ee",
+    "original_ultimate_training_source": "2c7641030ee3d4f6874747e2779e6a9c89b008832bd98993c30a23e793b2c911",
+    "original_ultimate_run_plan": "6f559759ad962fd05eee0c970a7cb0ef876127b2cb668fca0cbe6f32f9e133f1",
+    "original_ultimate_frozen_manifest": "f2f353af920007690a61bf33b27db6a954e27a74e53d4704180a02a9db94f634",
+    "original_ultimate_fitted_model": "bc642ddef9dc37de4f7c4d67103c5e906a4a8e46dc5a08b299a558bd578ce76c"
+  },
+  "private_cohort_and_fold_digests": {
+    "dev": "7c02035e70b3a277a635940e0cfa9786bddfd70e9b68d031370c99d691fe6255",
+    "test": "177ff5eed55de1f4ce4705d33e052f2a2fa8c3d79e17eb815c7e357ea34a9ba9",
+    "fold": "3a7effe25570cb2117a60178c5b0d371d279bc89a7301c18a53b1b8fd908bf12"
+  },
+  "historical_exploratory_reference": {
+    "medicalnet_resnet10_weight_sha256_expected": "afa8055f3e47f4a18239495d92a7abc587902c69c31c743de2b2784653b72605",
+    "atlas": "AAL SPM12 approximate template overlay",
+    "status": "Recorded provenance; weights not materialized in this review. Neither substitutes for the selected structural MRI voxel input."
+  },
+  "evidence_note": "Computed SHA-256 values for inspected archival records; cache member values from the original base freeze manifest were matched by independently hashing both authorized ZIPs.",
+  "verified_private_cache_members": {
+    "regional": {
+      "DEVELOPMENT_FEATURES.npz": "55d2c86ef3b044080c1536bcea0c115107e647398db09522f96c2e3c5b049475",
+      "RETROSPECTIVE_TEST_FEATURES.npz": "760950003e2510a75fcba7ffb3f4d687ace0a41263d2b82fe3cace57dacc671c",
+      "MRI_SITE_AND_DEMOGRAPHIC_PROVENANCE.csv": "728f1a2c138fd8bee649f22a730cde2815693f9b151f1149791e5a1f5d6f7e1a",
+      "STRICT_DEVELOPMENT_310_ROSTER.csv": "7c02035e70b3a277a635940e0cfa9786bddfd70e9b68d031370c99d691fe6255",
+      "STRICT_TEST_80_ROSTER.csv": "177ff5eed55de1f4ce4705d33e052f2a2fa8c3d79e17eb815c7e357ea34a9ba9",
+      "FOLDS_USED.csv": "3a7effe25570cb2117a60178c5b0d371d279bc89a7301c18a53b1b8fd908bf12"
+    },
+    "deep": {
+      "DEVELOPMENT_FEATURES.npz": "55d2c86ef3b044080c1536bcea0c115107e647398db09522f96c2e3c5b049475",
+      "RETROSPECTIVE_TEST_FEATURES.npz": "760950003e2510a75fcba7ffb3f4d687ace0a41263d2b82fe3cace57dacc671c",
+      "MRI_SITE_AND_DEMOGRAPHIC_PROVENANCE.csv": "728f1a2c138fd8bee649f22a730cde2815693f9b151f1149791e5a1f5d6f7e1a",
+      "STRICT_DEVELOPMENT_310_ROSTER.csv": "7c02035e70b3a277a635940e0cfa9786bddfd70e9b68d031370c99d691fe6255",
+      "STRICT_TEST_80_ROSTER.csv": "177ff5eed55de1f4ce4705d33e052f2a2fa8c3d79e17eb815c7e357ea34a9ba9",
+      "FOLDS_USED.csv": "3a7effe25570cb2117a60178c5b0d371d279bc89a7301c18a53b1b8fd908bf12",
+      "DEVELOPMENT_MEDNET1024.npy": "73c36a9cd910d51a1f68458be129fa0ab7e7f88b2513995299dde32e31c90977",
+      "RETROSPECTIVE_TEST_MEDNET1024.npy": "353f8811bd5acd8c3a88cec251f597fe8522960156ca7a8811ef06133f423e40"
+    }
+  },
+  "verified_private_cache_archives": {
+    "regional": {
+      "archive_sha256": "ea2571f2a9a40aafa84cce192d5cae5ddf45add3c054827e438ce57a3d872da9",
+      "all_zip_members_crc_pass": true,
+      "zip_members": 43,
+      "expected_member_hashes_passed": 6,
+      "atlas_on_map_grid_sha256": "e3c353e797eb3df5045f58e24b10aa389004dfba24d5321ea1697481b5d4124b",
+      "original_s8mwp1_voxel_vectors_present": false
+    },
+    "deep": {
+      "archive_sha256": "f866632a64285f2dc35c8235e4f7e26a5e0e87ee91b4db6c6e855b6724caaacf",
+      "all_zip_members_crc_pass": true,
+      "zip_members": 77,
+      "expected_member_hashes_passed": 8,
+      "atlas_on_map_grid_sha256": "e3c353e797eb3df5045f58e24b10aa389004dfba24d5321ea1697481b5d4124b",
+      "original_s8mwp1_voxel_vectors_present": false
+    }
+  }
+}
