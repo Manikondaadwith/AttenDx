@@ -1,54 +1,87 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="593" viewBox="0 0 760 593" role="img" aria-labelledby="title desc">
-<title id="title">Research workflow</title><desc id="desc">From matched Healthy Brain Network records to a frozen research model.</desc>
-<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 8 4 0 8Z" fill="#586F8C"/></marker></defs>
-<rect x="1" y="1" width="758" height="591" rx="18" fill="#FFFFFF" stroke="#C7D4E4"/>
-<text x="26" y="30" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="700" letter-spacing="1.7" fill="#08736B">ATTENDX  /  01</text>
-<text x="26" y="62" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" letter-spacing="0" fill="#12233F">Research workflow</text>
-<text x="26" y="84" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#405571">From matched Healthy Brain Network records to a frozen research model.</text>
-<rect x="26" y="102" width="708" height="63" rx="12" fill="#E9F8F4" stroke="none"/>
-<g transform="translate(39 112)">
-<path d="M10 7a3 3 0 1 0-6 0 3 3 0 1 0 6 0Zm10 0a3 3 0 1 0-6 0 3 3 0 1 0 6 0ZM2 20v-3a5 5 0 0 1 10 0v3m1-4a5 5 0 0 1 9 1v3" fill="none" stroke="#08736B" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-<text x="71" y="129" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#08736B">Matched cohort  ·  390 participants</text>
-<text x="40" y="150" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Resting-state EEG  /  Structural MRI  /  Original cognitive measures</text>
-<path d="M380 165 V181 H257 V196" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<path d="M380 181 H621 V196" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<rect x="26" y="196" width="462" height="63" rx="12" fill="#EEF4FE" stroke="none"/>
-<text x="40" y="223" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#2458AA">Development  ·  310 participants</text>
-<text x="40" y="244" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">266 ADHD  /  44 NoDX</text>
-<rect x="508" y="196" width="226" height="63" rx="12" fill="#FFF5E4" stroke="none"/>
-<text x="522" y="223" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#865013">Historical cohort  ·  80</text>
-<text x="522" y="244" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">69 ADHD  /  11 NoDX</text>
-<path d="M257 259 V277" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<rect x="26" y="277" width="462" height="82" rx="12" fill="#EEF4FE" stroke="none"/>
-<text x="40" y="304" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#2458AA">Train with development data</text>
-<text x="40" y="325" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Extract modality features and fit four classifiers.</text>
-<text x="40" y="344" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Fit fusion, calibration and cutoff within training splits.</text>
-<path d="M257 359 V375 H137 V392" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<path d="M257 375 H369 V392" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<rect x="26" y="392" width="222" height="100" rx="12" fill="#F0F4FA" stroke="none"/>
-<text x="40" y="419" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#12233F">Held-out estimates</text>
-<text x="40" y="440" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Two repeats of three</text>
-<text x="40" y="459" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">outer folds. Aggregate</text>
-<text x="40" y="478" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">participant decision margins.</text>
-<rect x="264" y="392" width="224" height="100" rx="12" fill="#E9F8F4" stroke="none"/>
-<text x="278" y="419" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#08736B">Freeze AMFN Model 3</text>
-<text x="278" y="440" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Fit eight members using</text>
-<text x="278" y="459" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">development data. Store</text>
-<text x="278" y="478" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">transforms, weights and cutoff.</text>
-<path d="M621 259 V392" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="5 4"/>
-<path d="M488 447 H508" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<rect x="508" y="392" width="226" height="100" rx="12" fill="#FFF5E4" stroke="none"/>
-<text x="522" y="419" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#865013">Historical evaluation</text>
-<text x="522" y="440" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Apply the frozen model.</text>
-<text x="522" y="459" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">The historical cohort informed</text>
-<text x="522" y="478" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">model selection.</text>
-<path d="M376 492 V513" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<rect x="264" y="513" width="224" height="43" rx="12" fill="#E9F8F4" stroke="none"/>
-<g transform="translate(277 523)">
-<path d="M2 4h20v14H2Zm0 4h20m-10 10v3m-5 0h10" fill="none" stroke="#08736B" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-<text x="309" y="540" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#08736B">Research application</text>
-<path d="M26 559 H734" fill="none" stroke="#C7D4E4" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="26" y="578" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="400" letter-spacing="0" fill="#405571">Scope: retrospective cohort evaluation; no independent external validation.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="819" viewBox="0 0 720 819" role="img" aria-labelledby="title desc">
+<title id="title">Research workflow</title><desc id="desc">Healthy Brain Network cohort selection, nested development fitting, and retrospective evaluation of the frozen ensemble.</desc>
+<defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 0L7 3.5L0 7z" fill="#46566A"/></marker></defs>
+<rect x="0" y="0" width="720" height="819" rx="2" fill="#FFFFFF" stroke="none" stroke-width="0.85"/>
+<text x="15" y="24" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="700" fill="#536277">A</text>
+<text x="39" y="24" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="700" fill="#536277">Cohort assembly and feature extraction</text>
+<rect x="15" y="38" width="690" height="58" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="360.0" y="57" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">Healthy Brain Network → match participants across EEG, MRI and cognition</text>
+<text x="360.0" y="76" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Check eligibility and EEG quality; exclude 13 development cases for severe feature missingness.</text>
+<path d="M360 96 V110" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="15" y="110" width="690" height="37" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="360.0" y="133.5" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">Final matched cohort: 390 participants  |  335 ADHD, 55 NoDX</text>
+<path d="M360 147 V155 H238 V163" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M360 155 H592 V163" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="15" y="163" width="447" height="56" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="238.5" y="182" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">Development: 310</text>
+<text x="238.5" y="201" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">266 ADHD, 44 NoDX</text>
+<rect x="478" y="163" width="227" height="56" rx="2" fill="#FAF4EA" stroke="#795526" stroke-width="0.85"/>
+<text x="591.5" y="182" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#795526">Historical evaluation: 80</text>
+<text x="591.5" y="201" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">69 ADHD, 11 NoDX</text>
+<path d="M238 219 V231 H360 V243" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M591 219 V231 H360" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<rect x="15" y="243" width="690" height="38" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="360.0" y="267.0" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">Extract original-source inputs in each partition</text>
+<path d="M360 281 V290 H127.5 V300" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M360 281 V290 H359.5 V300" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M360 281 V290 H591.5 V300" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="15" y="300" width="225" height="86" rx="2" fill="#ECF6F5" stroke="#216567" stroke-width="0.85"/>
+<text x="127.5" y="319" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#216567">EEG</text>
+<text x="127.5" y="338" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Channel screening, ICA;</text>
+<text x="127.5" y="355" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">eyes-closed Welch spectra;</text>
+<text x="127.5" y="372" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">37 spectral features</text>
+<rect x="247" y="300" width="225" height="86" rx="2" fill="#EEF3FA" stroke="#355A8A" stroke-width="0.85"/>
+<text x="359.5" y="319" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#355A8A">MRI</text>
+<text x="359.5" y="338" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">DeepMRIPrep gray matter;</text>
+<text x="359.5" y="355" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">normalize and smooth;</text>
+<text x="359.5" y="372" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">stride-two voxel sampling</text>
+<rect x="479" y="300" width="225" height="86" rx="2" fill="#F4F0F8" stroke="#685284" stroke-width="0.85"/>
+<text x="591.5" y="319" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#685284">Cognition</text>
+<text x="591.5" y="338" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Validate original task outcomes</text>
+<text x="591.5" y="355" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">and hit reaction times; extract</text>
+<text x="591.5" y="372" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">inputs for psychometric fitting</text>
+<path d="M127.5 386 V396 H360" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M359.5 386 V396 H360" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M591.5 386 V396 H360" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M360 396 V406" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="15" y="406" width="690" height="38" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="360.0" y="430.0" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">Keep development and historical feature records separate</text>
+<text x="15" y="475" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="700" fill="#536277">B</text>
+<text x="39" y="475" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="700" fill="#536277">Development fitting and retrospective evaluation</text>
+<path d="M220 444 V452 H9 V512 H15" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M537 444 V499" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="4 3"/>
+<rect x="15" y="499" width="398" height="58" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="25" y="518" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">Development stages</text>
+<text x="25" y="537" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">6 outer-training subsets + final full development stage</text>
+<rect x="433" y="499" width="272" height="58" rx="2" fill="#FAF4EA" stroke="#795526" stroke-width="0.85"/>
+<text x="569.0" y="518" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#795526">Historical feature records</text>
+<text x="569.0" y="537" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">No fitting during final evaluation</text>
+<path d="M214 557 V568" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="15" y="568" width="398" height="94" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="25" y="587" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">Nested training inside each stage</text>
+<text x="25" y="606" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Fit transforms and classifiers within training folds.</text>
+<text x="25" y="623" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Base out-of-fold scores → fit shrinkage fusion.</text>
+<text x="25" y="640" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Score each of 4 held-out calibration folds with 8 fits.</text>
+<text x="25" y="657" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Fit sigmoid and cutoff on held-out ensemble scores.</text>
+<path d="M214 662 V675" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="15" y="675" width="398" height="60" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="25" y="694" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">Refit the stage ensemble</text>
+<text x="25" y="713" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">8 fits: 2 repeats × 4 folds; each trains on ¾ of stage.</text>
+<path d="M413 703 H423 V601 H433" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="433" y="568" width="272" height="73" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="569.0" y="587" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">Outer held-out development</text>
+<text x="569.0" y="606" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">2 repeats × 3 outer folds;</text>
+<text x="569.0" y="623" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">average participant score and margin.</text>
+<path d="M413 718 H433" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="433" y="674" width="272" height="61" rx="2" fill="#ECF6F5" stroke="#216567" stroke-width="0.85"/>
+<text x="569.0" y="693" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#216567">Freeze final stage parameters</text>
+<text x="569.0" y="712" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">One fitted ensemble and cutoff</text>
+<path d="M705 528 H711 V776 H705" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="4 3"/>
+<path d="M568 735 V748" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="433" y="748" width="272" height="38" rx="2" fill="#FAF4EA" stroke="#795526" stroke-width="0.85"/>
+<text x="569.0" y="772.0" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#795526">Score historical cohort as-is</text>
+<path d="M498 735 V741 H214 V748" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="15" y="748" width="398" height="38" rx="2" fill="#ECF6F5" stroke="#216567" stroke-width="0.85"/>
+<text x="214.0" y="772.0" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#216567">Deploy the frozen model (no refitting)</text>
+<text x="15" y="808" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13.2" font-weight="400" fill="#435165">Historical results informed model selection; this is not independent external validation.</text>
 </svg>

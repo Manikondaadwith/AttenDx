@@ -286,6 +286,22 @@ _REPORT_FOLLOWUP = re.compile(
 def report_question_topics(question, previous_topics=()):
     """Choose local report topics, not patient data, for the viewed report."""
     q = _question_key(question)
+    # Explicit task-score requests in a report refer to a task, not fusion.
+    tasks = set(re.findall(r"\b(?:flanker|card[ -]sort)\b", q))
+    if tasks and re.search(r"\b(?:score|measurement)s?\b", q):
+        anchored = re.search(r"\b(?:my|mine|(?:this|that|the|current|saved) report)\b", q)
+        educational = re.search(
+            r"\b(?:how (?:is|are|does|do)|what does|meaning|research|study|historical|in general)\b", q,
+        )
+        if educational and not anchored:
+            return ()
+        if len(tasks) > 1:
+            return ("nih",)
+        return ("nih_flanker",) if "flanker" in tasks else ("nih_card_sort",)
+    if re.search(r"\b(?:modality|eeg|mri|behavioral|behavioural|cognitive)\s+scores?\b", q):
+        return ("modality_scores",)
+    if re.search(r"\b(?:band\s+powers?|(?:alpha|beta|theta|delta)\s+(?:band\s+)?power)\b", q):
+        return ("eeg_bands",)
     topics = tuple(topic for topic, pattern in _REPORT_TOPICS.items() if re.search(pattern, q))
     if _REPORT_FOLLOWUP.fullmatch(q):
         if previous_topics:
@@ -333,6 +349,37 @@ def status_answer(context):
     if stage=="details":return "Complete the assessment details and permission first."
     return "You are on the "+context["page"]+" page. Use the available workspace controls to continue."
 
+def eeg_band_answer(owner, identifier, report):
+    """Read the same owner-scoped persisted EEG summary as the report view."""
+    from report_eeg import eeg_payload
+    from report_visual_api import artifact_folder
+
+    with closing(db()) as conn:
+        row = conn.execute("""SELECT r.session_id,r.owner_user_id FROM classification_reports r JOIN analysis_runs a
+            ON a.run_id=r.run_id AND a.owner_user_id=r.owner_user_id AND a.session_id=r.session_id
+            WHERE r.report_id=? AND r.owner_user_id=? AND a.status='completed'""",(identifier,owner)).fetchone()
+        if not row:
+            raise HTTPException(404, "This report is unavailable.")
+        directory = artifact_folder(conn, row, report)
+    try:
+        summaries = eeg_payload(json.loads((directory / "eeg.json").read_text()))["summary"] if directory else {}
+        lines = []
+        for label, condition in (("Eyes closed", "EC"), ("Eyes open", "EO")):
+            values = summaries.get(condition, {})
+            bands = []
+            for band in ("delta", "theta", "alpha", "beta"):
+                value = (values.get(band) or {}).get("relative")
+                if type(value) in (int, float) and math.isfinite(value) and value >= 0:
+                    bands.append(f"{band} {100*value:.1f}%")
+            if bands:
+                lines.append(f"**{label} relative EEG band power.** " + "; ".join(bands) + ".")
+        if lines:
+            return lines + ["These are averages across eligible electrodes relative to power in 1–30 Hz, not measures of ADHD severity."]
+    except (KeyError, OSError, TypeError, ValueError):
+        pass
+    return ["No saved EEG band-power measurements are available in this report."]
+
+
 def local_report_answer(owner, identifier, topics):
     # Older integrations pass the original question rather than resolved topics.
     if isinstance(topics, str):
@@ -352,7 +399,7 @@ def local_report_answer(owner, identifier, topics):
     except HTTPException:return "This saved report is descriptive; it has no completed multimodal classification. Review its recorded measurements rather than treating it as a diagnosis."
     def fmt(n,d=3):return f"{n:.{d}f}" if type(n) in (int,float) else "not measured"
     def pct(n):return f"{100*n:.1f}%" if type(n) in (int,float) else "not measured"
-    lines=["**Combined result.** "+("ADHD-associated pattern identified" if summary.get("decision")=="ADHD" else "ADHD-associated pattern not identified" if summary.get("decision")=="NoDX" else "Classification unavailable")+f". Model score {fmt(summary.get('score'))}; threshold {fmt(summary.get('threshold'),6)}. This is a research classification, not a clinical diagnosis."]
+    lines=["**Combined result.** "+("ADHD-associated pattern identified" if summary.get("decision")=="ADHD" else "ADHD-associated pattern not identified" if summary.get("decision")=="NoDX" else "Classification unavailable")+f". Model score {fmt(report.get('score') if 'score' in summary else None)}; threshold {fmt(report.get('threshold') if 'threshold' in summary else None,6)}. This is a research classification, not a clinical diagnosis."]
     contrib=summary["contributions_log_odds"]
     if contrib:lines.append("**Model influence.** "+"; ".join(f"{k.upper()} {v:+.3f}" for k,v in contrib.items())+" (calibrated log-odds relative to the development reference; not causes).")
     eeg=summary["eeg"];mri=summary["mri"]
@@ -365,14 +412,26 @@ def local_report_answer(owner, identifier, topics):
         a=summary["cognition"].get(key,{})
         if a:lines.append(f"**{label}.** Accuracy {pct(a.get('accuracy'))}.")
     cognition = report.get("cognition") or {}
-    nih_lines = []
+    nih_by_task = {}
     if (report.get("behavior_score_provenance") or {}).get("kind") == "original_hbn_nih7":
         for task, label, score in (("focus", "Focus", "NIH7 Flanker score"),
                                    ("flexibility", "Flexibility", "NIH7 Card Sort score")):
             for name, value in (cognition.get(task) or {}).get("metrics", []):
                 if name == score and re.fullmatch(r"\d+(?:\.\d+)?", str(value)):
-                    nih_lines.append(f"**{label}.** {score} {value}.")
-    if "nih" in topics:
+                    nih_by_task[task] = f"**{label}.** {score} {value}."
+    nih_lines = list(nih_by_task.values())
+    if "nih_flanker" in topics or "nih_card_sort" in topics:
+        flanker = "nih_flanker" in topics
+        task = "focus" if flanker else "flexibility"
+        label = "Flanker" if flanker else "Card Sort"
+        lines = [nih_by_task.get(task, f"No verified original NIH7 {label} score is available in this report. Browser-task results are not NIH7 scores.")]
+    elif "modality_scores" in topics:
+        base = report.get("base") or {}
+        values = (("EEG", base.get("EEG_A")), ("MRI", base.get("MRI_VBM")), ("Cognitive", report.get("behavioral_score")))
+        lines = ["**Modality scores.** " + "; ".join(f"{label} {fmt(value) if type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 1 else 'unavailable'}" for label, value in values) + ". These are component scores, not individual diagnostic probabilities."]
+    elif "eeg_bands" in topics:
+        lines = eeg_band_answer(owner, identifier, report)
+    elif "nih" in topics:
         lines = nih_lines or [
             "No verified original NIH7 scores are available in this report. Browser-task results are not NIH7 scores."
         ]

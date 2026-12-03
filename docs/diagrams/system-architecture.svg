@@ -1,59 +1,78 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="834" height="551" viewBox="0 0 834 551" role="img" aria-labelledby="title desc">
-<title id="title">AttenDx system architecture</title><desc id="desc">The scientific pipeline and Amoeba’s general chat follow separate paths.</desc>
-<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 8 4 0 8Z" fill="#586F8C"/></marker></defs>
-<rect x="1" y="1" width="832" height="549" rx="18" fill="#FFFFFF" stroke="#C7D4E4"/>
-<text x="26" y="30" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="700" letter-spacing="1.7" fill="#08736B">ATTENDX  /  03</text>
-<text x="26" y="62" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" letter-spacing="0" fill="#12233F">AttenDx system architecture</text>
-<text x="26" y="84" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#405571">The scientific pipeline and Amoeba’s general chat follow separate paths.</text>
-<rect x="26" y="102" width="782" height="67" rx="12" fill="#E9F8F4" stroke="none"/>
-<g transform="translate(39 112)">
-<path d="M2 4h20v14H2Zm0 4h20m-10 10v3m-5 0h10" fill="none" stroke="#08736B" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-<text x="71" y="129" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#08736B">Browser workspace  /  React on Vercel</text>
-<text x="40" y="150" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Consent, uploads, cognitive tasks, reports and the Amoeba panel</text>
-<path d="M417 169 V188" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<rect x="26" y="188" width="782" height="67" rx="12" fill="#F0F4FA" stroke="none"/>
-<g transform="translate(39 198)">
-<path d="M2 8 12 3l10 5-10 5Zm0 4 10 5 10-5M2 16l10 5 10-5" fill="none" stroke="#12233F" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-<text x="71" y="215" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#12233F">Authenticated application API</text>
-<text x="40" y="236" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Vercel gateway → private FastAPI service on Hugging Face</text>
-<path d="M417 255 V273 H150 V291" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<path d="M417 255 V273 H417 V291" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<path d="M417 255 V273 H684 V291" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<rect x="26" y="291" width="248" height="108" rx="12" fill="#EEF4FE" stroke="none"/>
-<g transform="translate(39 301)">
-<path d="M1 12h4l3-8 5 16 4-10 2 2h4" fill="none" stroke="#2458AA" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-<text x="71" y="318" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#2458AA">Scientific processing</text>
-<text x="40" y="339" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Scientific worker + ZeroGPU</text>
-<text x="40" y="358" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Validate and prepare inputs</text>
-<text x="40" y="377" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Run frozen AMFN Model 3</text>
-<rect x="293" y="291" width="248" height="108" rx="12" fill="#E9F8F4" stroke="none"/>
-<g transform="translate(306 301)">
-<path d="M8 5H5v16h14V5h-3M8 3h8v4H8Zm0 9h8m-8 4h8" fill="none" stroke="#08736B" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-<text x="338" y="318" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#08736B">Reports and history</text>
-<text x="307" y="339" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Account-scoped saved results</text>
-<text x="307" y="358" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Report views and PDF export</text>
-<text x="307" y="377" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Amoeba explains reports locally</text>
-<rect x="560" y="291" width="248" height="108" rx="12" fill="#F3EEFB" stroke="none"/>
-<g transform="translate(573 301)">
-<path d="M21 11a9 7 0 0 1-13 6l-5 3 1-6c-4-6 2-10 8-10 5 0 9 3 9 7Z" fill="none" stroke="#7146A6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-<text x="605" y="318" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#7146A6">Amoeba general chat</text>
-<text x="574" y="339" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Navigation and research help</text>
-<text x="574" y="358" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">General messages can use Groq</text>
-<text x="574" y="377" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">No saved-report data sent</text>
-<path d="M274 356 H293" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<path d="M150 399 V420" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<path d="M417 399 V420" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<rect x="26" y="420" width="248" height="66" rx="12" fill="#F0F4FA" stroke="none"/>
-<text x="40" y="447" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#12233F">Private artifact storage</text>
-<text x="40" y="468" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Recordings and derived files</text>
-<rect x="293" y="420" width="248" height="66" rx="12" fill="#F0F4FA" stroke="none"/>
-<text x="307" y="447" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#12233F">Turso + Gmail</text>
-<text x="307" y="468" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Saved results and report notices</text>
-<path d="M26 510 H808" fill="none" stroke="#C7D4E4" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="26" y="529" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="400" letter-spacing="0" fill="#405571">Browser cognitive measures are experimental proxies for the original research inputs.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="730" viewBox="0 0 720 730" role="img" aria-labelledby="title desc">
+<title id="title">System architecture</title><desc id="desc">AttenDx deployment boundaries and paths for application services, persistence, scientific inference, reports, and external integrations.</desc>
+<defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 0L7 3.5L0 7z" fill="#46566A"/></marker></defs>
+<rect x="0" y="0" width="720" height="730" rx="2" fill="#FFFFFF" stroke="none" stroke-width="0.85"/>
+<rect x="14" y="14" width="524" height="153" rx="2" fill="none" stroke="#9BA7B6" stroke-width="0.85" stroke-dasharray="4 3"/>
+<text x="24" y="32" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="700" fill="#435165">Vercel deployment</text>
+<rect x="14" y="184" width="524" height="508" rx="2" fill="none" stroke="#9BA7B6" stroke-width="0.85" stroke-dasharray="4 3"/>
+<text x="24" y="202" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="700" fill="#435165">Private Hugging Face Space</text>
+<text x="554" y="202" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" fill="#435165">Managed services</text>
+<rect x="30" y="42" width="492" height="48" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="276.0" y="61" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">Presentation · React application built with Vite</text>
+<text x="276.0" y="80" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Assessment pages, report views, settings and the Amoeba panel</text>
+<path d="M276 90 V105" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="30" y="105" width="492" height="48" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="276.0" y="124" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">Gateway · Node.js API functions</text>
+<text x="276.0" y="143" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Forward authenticated application requests to the private Space.</text>
+<path d="M276 153 V213" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="30" y="213" width="492" height="69" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="276.0" y="232" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">Application · FastAPI</text>
+<text x="276.0" y="251" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Authenticate, validate, authorize, record consent and orchestrate jobs.</text>
+<text x="276.0" y="268" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Route saved report reads, standalone assessments and general chat.</text>
+<path d="M176 282 V322" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M441 282 V322" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="30" y="322" width="292" height="92" rx="2" fill="#EEF3FA" stroke="#355A8A" stroke-width="0.85"/>
+<text x="176.0" y="341" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#355A8A">Scientific processing</text>
+<text x="176.0" y="360" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Report worker: EEG on CPU,</text>
+<text x="176.0" y="377" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">DeepMRIPrep on ZeroGPU,</text>
+<text x="176.0" y="394" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">and cognitive feature engineering.</text>
+<rect x="360" y="322" width="162" height="92" rx="2" fill="#F4F0F8" stroke="#685284" stroke-width="0.85"/>
+<text x="441.0" y="341" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#685284">General chat</text>
+<text x="441.0" y="360" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">General assistance;</text>
+<text x="441.0" y="377" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">private reports stay</text>
+<text x="441.0" y="394" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">inside AttenDx.</text>
+<path d="M522 366 H554" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<rect x="554" y="341" width="151" height="51" rx="2" fill="#F4F0F8" stroke="#685284" stroke-width="0.85"/>
+<text x="629.5" y="360" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#685284">Groq API</text>
+<text x="629.5" y="379" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">General chat only</text>
+<path d="M176 414 V432" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="30" y="432" width="292" height="69" rx="2" fill="#EEF3FA" stroke="#355A8A" stroke-width="0.85"/>
+<text x="176.0" y="451" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#355A8A">Inference · frozen AMFN</text>
+<text x="176.0" y="470" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Classifiers → ensemble means → fusion;</text>
+<text x="176.0" y="487" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">calibrate and apply frozen decision rule.</text>
+<path d="M176 501 V519" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="30" y="519" width="292" height="88" rx="2" fill="#ECF6F5" stroke="#216567" stroke-width="0.85"/>
+<text x="176.0" y="538" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#216567">Reporting</text>
+<text x="176.0" y="557" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Construct report, visuals and PDF;</text>
+<text x="176.0" y="574" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">serve saved views and PDFs;</text>
+<text x="176.0" y="591" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">answer saved-report questions locally.</text>
+<path d="M45 282 V303 H23 V561 H30" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<rect x="360" y="519" width="162" height="88" rx="2" fill="#FAF4EA" stroke="#795526" stroke-width="0.85"/>
+<text x="441.0" y="538" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#795526">Email worker</text>
+<text x="441.0" y="557" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Reads mail jobs;</text>
+<text x="441.0" y="574" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">updates status; runs</text>
+<text x="441.0" y="591" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">separate from science.</text>
+<path d="M522 565 H554" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="554" y="539" width="151" height="52" rx="2" fill="#FAF4EA" stroke="#795526" stroke-width="0.85"/>
+<text x="629.5" y="558" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#795526">Gmail API</text>
+<text x="629.5" y="577" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Authorized delivery</text>
+<rect x="554" y="226" width="151" height="68" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="629.5" y="245" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">Turso</text>
+<text x="629.5" y="264" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Users, jobs, reports,</text>
+<text x="629.5" y="281" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">and delivery state</text>
+<path d="M522 248 H554" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<path d="M343 310 H546 V275 H554" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M323 339 H343 V310" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M322 534 H343 V339" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M441 519 V506 H343" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M441 304V316" stroke="#fff" stroke-width="5" fill="none"/>
+<path d="M441 303 V317" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="30" y="633" width="492" height="46" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="276.0" y="652" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">Persistence · private artifact storage</text>
+<text x="276.0" y="671" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Uploads, generated signal and image artifacts</text>
+<path d="M322 398 H333 V620 H323 V633" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<path d="M176 633 V607" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="183" y="624" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13.2" font-weight="400" fill="#435165">Read</text>
+<path d="M89 282 V292 H18 V651 H30" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="15" y="716" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13.2" font-weight="400" fill="#435165">Dashed links: bidirectional database I/O. Double arrows: request/reply or read/write.</text>
 </svg>

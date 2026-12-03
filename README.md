@@ -1,6 +1,6 @@
 # AttenDx: multimodal ADHD-pattern classification
 
-AttenDx studies whether resting-state EEG, T1-weighted structural MRI, and objective cognitive performance provide complementary signals for distinguishing ADHD from explicit NoDX in the Healthy Brain Network (HBN). The research software implements the frozen AMFN Model 3 ensemble and exposes its outputs through a research-use web application. The output is a model classification, not a clinical diagnosis.
+AttenDx studies whether resting-state EEG, T1-weighted structural MRI, and objective cognitive performance provide complementary signals for distinguishing ADHD from explicit NoDX in the Healthy Brain Network (HBN). The research software implements the frozen AMFN Model 3 ensemble and exposes its outputs through a research-use web application.
 
 ## Dataset and cohort
 
@@ -12,7 +12,7 @@ HBN is a transdiagnostic research cohort. The analysis includes 390 matched part
 | Historical evaluation | 69 | 11 | 80 |
 | Total | 335 | 55 | 390 |
 
-The eligible original-source development pool contained 323 participants. Thirteen were excluded under the documented severe EEG feature-missingness criterion (at least 20 of 37 features missing). This was a development-side quality rule, not an exclusion based on prediction errors. The historical cohort was not changed. No participant overlaps the final partitions. The historical evaluation was revisited during experimentation and influenced the final recipe choice; it is not an independent external validation.
+The eligible original-source development pool contained 323 participants. Thirteen were excluded under the documented severe EEG feature-missingness criterion (at least 20 of 37 features missing). This was a development-side quality rule, not an exclusion based on prediction errors. The historical cohort was not changed. No participant overlaps the final partitions.
 
 ## Research workflow
 
@@ -22,34 +22,36 @@ The eligible original-source development pool contained 323 participants. Thirte
 
 The EEG preprocessing pipeline starts from original EEGLAB SET recordings at 500 Hz, with a HydroCel-129 montage and 128 active scalp channels. It uses PyPREP channel screening, Picard extended-Infomax ICA with ICLabel component handling, final 0.5–45 Hz filtering, resampling to 250 Hz, and protocol-based eyes-open/eyes-closed segmentation with residual quality checks. Welch spectra use four-second epochs with a two-second stride. The EEG classifier uses 37 eyes-closed features spanning regional absolute and relative powers and posterior alpha and aperiodic summaries.
 
-Each fitted member uses training-fitted median imputation, scaling and missingness indicators (37 → 74). The 74 inputs feed a linear skip (74 → 1) and a residual path (74 → 8, tanh, training-only dropout 0.40, then 8 → 1). The score is the sigmoid of the skip logit plus 0.25 times the tanh of the residual output. This is a feature-level classifier.
+The EEG classifier is a feature-based residual multilayer perceptron. Each member applies fitted initial scaling, median imputation, adds 37 missingness indicators, and applies final scaling (37 → 74). A linear skip (74 → 1) runs in parallel with a residual path (74 → 8, tanh, training-only dropout 0.40, then 8 → 1). Its score is the sigmoid of the skip output plus 0.25 times the tanh of the residual output.
 
 ### Structural MRI
 
-DeepMRIPrep 0.3.0 produces modulated, spatially warped gray matter smoothed at 8 mm (s8mwp1). The 113 × 137 × 113 grid at 1.5 mm spacing is sampled at stride two in each dimension, giving 224,181 voxel values. Each member learns a mean/variance mask, subtracts a metadata-based ridge prediction, and selects the 256 voxels with the largest absolute Welch statistics on its training data. The selected residuals are scaled with saved parameters and combined with six covariates for a balanced logistic regression. The covariates cover acquisition indicators, sex, scan age and its square, and log total intracranial volume.
+For voxel-based morphometry, DeepMRIPrep 0.3.0 produces modulated, spatially warped gray matter smoothed at 8 mm (s8mwp1). The 113 × 137 × 113 grid at 1.5 mm spacing is sampled at stride two in each dimension, giving 224,181 voxel values. Each member learns a mean/variance mask, subtracts a metadata-based ridge prediction, and selects the 256 voxels with the largest absolute Welch statistics on its training data. The 256 selected residuals are standardized, clipped to [−6, 6], multiplied by 0.35, and combined with six standardized covariates for a class-balanced, regularized logistic regression. The covariates cover acquisition indicators, sex, scan age and its square, and log total intracranial volume.
 
-A second logistic regression uses metadata alone. The MRI branch score is 75% metadata-only and 25% joint voxel-plus-metadata. The preprocessing uses a neural tool, but the MRI classifier is logistic regression. The metadata contribution remains a potential source of confounding.
+A separate regularized logistic regression uses only the six covariates. Within each member, the MRI score blends 75% metadata-only and 25% voxel-plus-metadata; the eight blended scores are then averaged. Metadata dependence remains a potential source of confounding.
 
 ### Cognitive performance
 
-The original-source research inputs include recorded ACE_SAAT outcomes from two 40-trial blocks (sustained and impulsive attention) and valid hit reaction times. The cognitive classifiers use five impulsive-condition features: sensitivity (d′), criterion, mean and variability of log reaction time, and slow-response proportion. Empirical-Bayes priors, age normalization for SAAT features, and feature scaling are learned on training data. Age is not a direct behavioral classifier input.
+The original-source research inputs include recorded ACE_SAAT outcomes from two 40-trial blocks (sustained and impulsive attention) and valid hit reaction times. The cognitive classifiers use five impulsive-condition features: sensitivity (d′), criterion, mean log reaction time, log standard deviation of log reaction time, and slow-response proportion. Empirical-Bayes priors, age normalization for SAAT features, and feature scaling are learned on training data. Age is not a direct behavioral classifier input.
 
-The attention and executive-function classifier uses regularized discriminant analysis with the five features plus original NIH7 Flanker and Card Sort scores. The attention-only classifier uses balanced logistic regression on the five SAAT features alone. Each branch is first averaged over the eight fitted members; the two resulting behavior scores are then averaged. Browser tasks are experimental proxy inputs and have not been established as equivalent to the original HBN or NIH measurements.
+The attention and executive-function classifier uses seven-input regularized discriminant analysis: five SAAT features and original NIH Toolbox Flanker and Card Sort scores. The attention-only classifier uses class-balanced, regularized logistic regression on the five SAAT features. Each classifier is averaged across its eight fitted members; the two resulting scores are then averaged.
 
 ### AMFN Model 3 and evaluation
 
 ![AMFN Model 3 modality classifiers and score fusion](docs/diagrams/model-architecture.svg)
 
-AMFN Model 3 is an eight-member ensemble. The member fits come from repeated stratified development-only fitting. Scores are averaged within each branch, then the EEG, MRI and pooled behavioral scores are combined. Learned weights sum to one and are bounded below by 0.05; the fit uses class-balanced binary cross-entropy and a shrinkage penalty toward equal weights. The actual weights are stored in the frozen artifact.
+AMFN Model 3 combines the three modality scores by late fusion. It clips each score to [10⁻⁵, 1 − 10⁻⁵] before the weighted sum. The weights sum to one, with a minimum of 0.05 per modality, and are learned by minimizing class-balanced binary cross-entropy with shrinkage toward equal weights.
 
-The fused score is standardized with frozen parameters, then mapped through a positive-slope sigmoid. The archived calibrated threshold is `0.8233600276082677`, corresponding to a raw standardized cutoff of `-0.5979124618052899`. If the calibrated score exactly equals the threshold, the raw standardized score resolves the tie: a value below the raw cutoff maps to NoDX; otherwise the case maps to ADHD. This score is not a clinical probability.
+The weighted sum is standardized with frozen fusion-head parameters. The calibrator separately centers and scales that standardized score using parameters learned from held-out development predictions, then applies a positive-slope sigmoid. The frozen calibrated cutoff is `0.8233600276082677`. At exact equality, a fusion-head standardized score below `-0.5979124618052899` maps to NoDX; otherwise the case maps to ADHD.
 
-Development metrics come from two repeats of three outer held-out folds; member fitting, nuisance adjustments, score transformations, calibration and cutoff selection stay within the applicable development training partitions. Development labels use the averaged held-out decision margins. Historical evaluation uses the final eight-member ensemble with its single frozen cutoff. The historical result describes the fixed model on that retrospective cohort.
+Development performance uses two repeats of three stratified outer folds. Within each outer training partition, fusion is fitted on inner out-of-fold classifier scores and calibration and cutoff selection use predictions from four held-out calibration folds. Development scores and decision margins are averaged across each participant’s two outer-held-out predictions; labels use the sign of the averaged margin, not one global cutoff.
+
+For historical evaluation, that training procedure is applied to the full development partition. The final ensemble has eight members (four stratified folds × two repeats), each fitted on three quarters of the development partition. The historical scores use all eight members and one frozen calibrated cutoff.
 
 | Metric | Development OOF (n = 310) | Historical evaluation (n = 80) |
 | --- | ---: | ---: |
 | ROC-AUC | 74.45% | 79.31% |
-| Average precision | 94.95% | 95.29% |
+| Average precision (ADHD positive) | 94.95% | 95.29% |
 | Accuracy | 65.81% | 78.75% |
 | Balanced accuracy | 69.64% | 80.04% |
 | ADHD sensitivity | 64.29% | 78.26% |
@@ -61,7 +63,9 @@ Development metrics come from two repeats of three outer held-out folds; member 
 | Negative predictive value | 25.78% | 37.50% |
 | Confusion counts (TP / TN / FP / FN) | 171 / 33 / 11 / 95 | 54 / 9 / 2 / 15 |
 
-Predicting ADHD for everyone would yield 85.81% development and 86.25% historical accuracy, but 50% balanced accuracy and zero specificity. Historical specificity is based on 11 NoDX participants. The cohort imbalance, retrospective recipe selection, and potential acquisition and demographic confounding limit generalization. The evaluation does not establish clinical utility or equivalence between original-source and browser-proxy inputs.
+Average precision (AP) is computed with `average_precision_score`; it is not trapezoidal PR-AUC. Predicting ADHD for everyone would yield 85.81% development and 86.25% historical accuracy, but 50% balanced accuracy and zero specificity. Historical specificity is based on 11 NoDX participants.
+
+**Scope:** Historical results informed model selection, so the retrospective cohort is not independent external validation. Class imbalance and possible demographic or acquisition confounding limit generalization. Outputs are research classifications, not diagnoses or individual clinical risk estimates. Browser tasks are experimental proxies and have not been established as equivalent to original HBN or NIH measurements.
 
 ## Application and deployment
 
@@ -69,7 +73,7 @@ Predicting ADHD for everyone would yield 85.81% development and 86.25% historica
 
 The [web application](https://atten-dx.vercel.app/) supports consent-gated multimodal intake, authenticated recording uploads, standalone cognitive assessments, signed original-source cognitive PDF import, compatible History reuse, report views and PDFs. Report notifications follow account preferences and authorization rules. Saved reports used in demonstrations illustrate application behavior; they are not additional validation cases.
 
-React/Vite runs on Vercel; the Node API gateway connects to FastAPI in a private Hugging Face Space. The cloud implementation uses Turso, private artifact storage, a scientific worker and ZeroGPU dispatch for supported MRI processing. Gmail supports report notification. [Amoeba](docs/amoeba.md) handles navigation and general research explanations, with a separate local path for saved-report questions; general AI chat uses Groq and does not perform scientific inference. The figures document source architecture rather than asserting the exact live deployment revision.
+React/Vite runs on Vercel; the Node API gateway connects to FastAPI in a private Hugging Face Space. The cloud implementation uses Turso, private artifact storage, a scientific worker and ZeroGPU dispatch for supported MRI processing. Gmail supports a separate report-notification worker. [Amoeba](docs/amoeba.md) handles navigation and general research explanations, with a separate local path for saved-report questions; general AI chat uses Groq and does not perform scientific inference. See [release verification](docs/release-verification.md) for deployed revisions.
 
 | Path | Purpose |
 | --- | --- |
@@ -81,15 +85,16 @@ React/Vite runs on Vercel; the Node API gateway connects to FastAPI in a private
 
 ### Local development
 
-Use Node.js 20 or newer and Python 3.11. Install frontend and backend dependencies from the checked-in manifests:
+Use Node.js 22 or 24 and Python 3.11. Install frontend and backend dependencies from the checked-in manifests:
 
 ```sh
 npm ci
 cp .env.example .env
+cp backend/.env.example backend/.env
 python -m pip install -r backend/requirements.txt
 ```
 
-Configure secrets privately. In one shell, run `uvicorn main:app --host 127.0.0.1 --port 8002` from `backend/`. From the repository root run `npm run dev -- --host 127.0.0.1 --port 5173` in another shell. Check the frontend with `npm test` and `npm run build`.
+Configure server-only settings in `backend/.env`; leave the Vercel gateway disabled for local development. In one shell, run `uvicorn main:app --host 127.0.0.1 --port 8002` from `backend/`. From the repository root run `npm run dev -- --host 127.0.0.1 --port 5173` in another shell. Check the frontend with `npm test` and `npm run build`.
 
 Full scientific execution also needs the separate environment in [backend/amfn/requirements.txt](backend/amfn/requirements.txt), the pinned DeepMRIPrep resources, and the authorized model artifact and contract. The restricted data, fitted binaries, signing material and private reports do not belong in Git. See [deployment notes](DEPLOYMENT.md) and the [private Space overlay runbook](deployment/huggingface-overrides/README.md) for provisioning and rollback. Verify the active provider revision and rollback target before using historical commands or release IDs.
 
@@ -97,4 +102,4 @@ Full scientific execution also needs the separate environment in [backend/amfn/r
 
 - Alexander et al., [Healthy Brain Network research resource](https://doi.org/10.1038/sdata.2017.181), 2017.
 - Pion-Tonachini, Kreutz-Delgado and Makeig, [ICLabel](https://pubmed.ncbi.nlm.nih.gov/31103785/), 2019.
-- [DeepMRIPrep: structural MRI preprocessing](https://www.nature.com/articles/s43588-026-00953-7).
+- Fisch et al., [DeepMRIPrep: structural MRI preprocessing](https://www.nature.com/articles/s43588-026-00953-7), 2026.

@@ -1,54 +1,88 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="874" height="498" viewBox="0 0 874 498" role="img" aria-labelledby="title desc">
-<title id="title">AMFN Model 3</title><desc id="desc">Three modality scores feed a single frozen research classification.</desc>
-<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 8 4 0 8Z" fill="#586F8C"/></marker></defs>
-<rect x="1" y="1" width="872" height="496" rx="18" fill="#FFFFFF" stroke="#C7D4E4"/>
-<text x="26" y="30" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="700" letter-spacing="1.7" fill="#08736B">ATTENDX  /  02</text>
-<text x="26" y="62" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" letter-spacing="0" fill="#12233F">AMFN Model 3</text>
-<text x="26" y="84" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#405571">Three modality scores feed a single frozen research classification.</text>
-<rect x="26" y="105" width="262" height="111" rx="12" fill="#E9F8F4" stroke="none"/>
-<g transform="translate(39 115)">
-<path d="M1 12h4l3-8 5 16 4-10 2 2h4" fill="none" stroke="#08736B" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-<text x="71" y="132" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#08736B">Resting-state EEG</text>
-<text x="40" y="153" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">37 eyes-closed spectral features</text>
-<text x="40" y="172" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Impute, scale and flag missingness</text>
-<text x="40" y="191" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Residual classifier with linear skip</text>
-<path d="M157 216 V232" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<rect x="26" y="232" width="262" height="82" rx="12" fill="#E9F8F4" stroke="none"/>
-<text x="40" y="259" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#08736B">Modality score</text>
-<text x="40" y="280" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Average eight member scores.</text>
-<rect x="306" y="105" width="262" height="111" rx="12" fill="#EEF4FE" stroke="none"/>
-<g transform="translate(319 115)">
-<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 12c0-5 8-5 8 0s-8 5-8 0Z" fill="none" stroke="#2458AA" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-<text x="351" y="132" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#2458AA">Structural MRI</text>
-<text x="320" y="153" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">T1 gray matter + scan metadata</text>
-<text x="320" y="172" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Select 256 adjusted voxels</text>
-<text x="320" y="191" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Two logistic regressions</text>
-<path d="M437 216 V232" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<rect x="306" y="232" width="262" height="82" rx="12" fill="#EEF4FE" stroke="none"/>
-<text x="320" y="259" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#2458AA">Modality score</text>
-<text x="320" y="280" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">75% metadata-only score</text>
-<text x="320" y="299" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">+ 25% voxel-and-metadata score</text>
-<rect x="586" y="105" width="262" height="111" rx="12" fill="#F3EEFB" stroke="none"/>
-<g transform="translate(599 115)">
-<path d="M8 5H5v16h14V5h-3M8 3h8v4H8Zm0 9h8m-8 4h8" fill="none" stroke="#7146A6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-<text x="631" y="132" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#7146A6">Cognitive performance</text>
-<text x="600" y="153" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Five attention-task features</text>
-<text x="600" y="172" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Original Flanker + Card Sort</text>
-<text x="600" y="191" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Attention-only and combined fits</text>
-<path d="M717 216 V232" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<rect x="586" y="232" width="262" height="82" rx="12" fill="#F3EEFB" stroke="none"/>
-<text x="600" y="259" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="15" font-weight="700" letter-spacing="0" fill="#7146A6">Modality score</text>
-<text x="600" y="280" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">Average eight scores per classifier,</text>
-<text x="600" y="299" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13" font-weight="400" letter-spacing="0" fill="#12233F">then average the two classifiers.</text>
-<path d="M157 314 V330 H437 M717 314 V330 H437 M437 314 V347" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M437 330 V347" fill="none" stroke="#586F8C" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<rect x="26" y="347" width="822" height="82" rx="12" fill="#12233F" stroke="none"/>
-<text x="41" y="369" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="10" font-weight="700" letter-spacing="1.2" fill="#8DE0D1">SCORE-LEVEL FUSION</text>
-<text x="41" y="394" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="700" letter-spacing="0" fill="#FFFFFF">Learned weights → Standardization → Calibration → Frozen cutoff</text>
-<text x="41" y="414" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="400" letter-spacing="0" fill="#DFE9F7">The cutoff maps the calibrated study score to an ADHD-associated or NoDX-associated pattern.</text>
-<path d="M26 456 H848" fill="none" stroke="#C7D4E4" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="26" y="475" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="12" font-weight="400" letter-spacing="0" fill="#405571">The MRI score is also averaged over eight members. See the README for exact transforms and cutoff.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="986" viewBox="0 0 720 986" role="img" aria-labelledby="title desc">
+<title id="title">Model architecture</title><desc id="desc">Exact EEG residual network, MRI score blend, cognitive classifier ensemble, and frozen multimodal fusion and decision logic.</desc>
+<defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 0L7 3.5L0 7z" fill="#46566A"/></marker></defs>
+<rect x="0" y="0" width="720" height="986" rx="2" fill="#FFFFFF" stroke="none" stroke-width="0.85"/>
+<text x="15" y="22" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="700" fill="#216567">A</text>
+<text x="39" y="22" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="700" fill="#216567">Resting-state EEG · one fitted member</text>
+<rect x="15" y="32" width="690" height="77" rx="2" fill="#ECF6F5" stroke="#216567" stroke-width="0.85"/>
+<text x="360.0" y="51" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#216567">37 eyes-closed spectral features → 74 model inputs</text>
+<text x="360.0" y="70" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Fitted input scaling → median imputation and append 37 missingness indicators</text>
+<text x="360.0" y="87" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">→ fitted output scaling; transformations learned on training data.</text>
+<path d="M360 109 V118 H157 V128" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M360 118 H515 V128" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="15" y="128" width="284" height="52" rx="2" fill="#ECF6F5" stroke="#216567" stroke-width="0.85"/>
+<text x="157.0" y="147" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#216567">Linear skip</text>
+<text x="157.0" y="166" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Linear 74 → 1</text>
+<rect x="319" y="128" width="386" height="52" rx="2" fill="#ECF6F5" stroke="#216567" stroke-width="0.85"/>
+<text x="512.0" y="147" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#216567">Nonlinear residual</text>
+<text x="512.0" y="166" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Linear 74 → 8 → tanh → dropout 0.40 → linear 8 → 1</text>
+<path d="M157 180 V221 H360 V230" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M512 180 V189" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="319" y="189" width="386" height="28" rx="2" fill="#ECF6F5" stroke="#216567" stroke-width="0.85"/>
+<text x="512.0" y="208.0" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#216567">Apply tanh to residual output, then × 0.25</text>
+<path d="M512 217 V221 H360" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="15" y="230" width="690" height="30" rx="2" fill="#ECF6F5" stroke="#216567" stroke-width="0.85"/>
+<text x="360.0" y="250.0" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#216567">Add skip and scaled residual → sigmoid → mean over 8 EEG members</text>
+<text x="15" y="280" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13.2" font-weight="400" fill="#435165">Dropout is active only during training; inference uses the frozen network in evaluation mode.</text>
+<text x="15" y="308" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="700" fill="#355A8A">B</text>
+<text x="39" y="308" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="700" fill="#355A8A">Structural MRI · one fitted member</text>
+<rect x="15" y="319" width="423" height="77" rx="2" fill="#EEF3FA" stroke="#355A8A" stroke-width="0.85"/>
+<text x="226.5" y="338" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#355A8A">T1-weighted MRI → DeepMRIPrep</text>
+<text x="226.5" y="357" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Normalized, modulated gray matter; 8 mm smoothing.</text>
+<text x="226.5" y="374" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">113 × 137 × 113 grid, stride 2 → 224,181 voxels.</text>
+<rect x="461" y="319" width="244" height="77" rx="2" fill="#EEF3FA" stroke="#355A8A" stroke-width="0.85"/>
+<text x="583.0" y="338" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#355A8A">Six covariates</text>
+<text x="583.0" y="357" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Age, age², sex, two acquisition</text>
+<text x="583.0" y="374" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">flags and log intracranial volume</text>
+<path d="M226 396 V413" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M582 396 V404 H408 V413" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M582 396 V413" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="15" y="413" width="423" height="87" rx="2" fill="#EEF3FA" stroke="#355A8A" stroke-width="0.85"/>
+<text x="226.5" y="432" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#355A8A">Voxel-plus-metadata logistic regression</text>
+<text x="226.5" y="451" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Fitted mask, nuisance adjustment and Welch selection.</text>
+<text x="226.5" y="468" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">256 voxels: scale, clip to ±6 and multiply by 0.35.</text>
+<text x="226.5" y="485" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Join scaled covariates; use frozen fitted transforms.</text>
+<rect x="461" y="413" width="244" height="87" rx="2" fill="#EEF3FA" stroke="#355A8A" stroke-width="0.85"/>
+<text x="583.0" y="432" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#355A8A">Metadata-only model</text>
+<text x="583.0" y="451" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Logistic regression on six</text>
+<text x="583.0" y="468" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">covariates; own fitted scaler.</text>
+<path d="M226 500 V509 H360 V518" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M582 500 V509 H360" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="15" y="518" width="690" height="30" rx="2" fill="#EEF3FA" stroke="#355A8A" stroke-width="0.85"/>
+<text x="360.0" y="538.0" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#355A8A">Blend 75% metadata-only + 25% voxel-plus-metadata → mean over 8 MRI members</text>
+<text x="15" y="577" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="700" fill="#685284">C</text>
+<text x="39" y="577" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="700" fill="#685284">Cognitive performance · one fit per classifier</text>
+<rect x="15" y="587" width="421" height="85" rx="2" fill="#F4F0F8" stroke="#685284" stroke-width="0.85"/>
+<text x="225.5" y="606" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#685284">Original SAAT outcomes and hit reaction times</text>
+<text x="225.5" y="625" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Empirical Bayesian shrinkage → five impulsivity features.</text>
+<text x="225.5" y="642" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Fitted clipping, age normalization and scaling for SAAT.</text>
+<text x="225.5" y="659" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Use each member’s fitted transforms.</text>
+<rect x="461" y="587" width="244" height="85" rx="2" fill="#F4F0F8" stroke="#685284" stroke-width="0.85"/>
+<text x="583.0" y="606" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#685284">Original NIH measures</text>
+<text x="583.0" y="625" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Flanker and Card Sort scores;</text>
+<text x="583.0" y="642" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">fitted clipping and scaling;</text>
+<text x="583.0" y="659" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">not browser-task estimates.</text>
+<path d="M225 672 V680 H177 V687" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M225 680 H537 V687" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M583 672 V687" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="15" y="687" width="327" height="56" rx="2" fill="#F4F0F8" stroke="#685284" stroke-width="0.85"/>
+<text x="178.5" y="706" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#685284">Five-input balanced logistic regression</text>
+<text x="178.5" y="725" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">SAAT features only → mean of 8 scores</text>
+<rect x="360" y="687" width="345" height="56" rx="2" fill="#F4F0F8" stroke="#685284" stroke-width="0.85"/>
+<text x="532.5" y="706" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#685284">Regularized discriminant analysis</text>
+<text x="532.5" y="725" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">7 inputs: 5 SAAT + 2 NIH → mean of 8 scores</text>
+<path d="M178 743 V753 H360 V762" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M532 743 V753 H360" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="15" y="762" width="690" height="30" rx="2" fill="#F4F0F8" stroke="#685284" stroke-width="0.85"/>
+<text x="360.0" y="782.0" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#685284">Average the two classifier means → one cognitive modality score</text>
+<text x="15" y="821" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="700" fill="#536277">D</text>
+<text x="39" y="821" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="700" fill="#536277">Score-level fusion, calibration and classification</text>
+<rect x="15" y="832" width="690" height="73" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="360.0" y="851" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">EEG (A) + MRI (B) + cognition (C) → learned shrinkage-weighted late fusion</text>
+<text x="360.0" y="870" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Clip scores pᵢ to [10⁻⁵, 1 − 10⁻⁵]; fuse Σwᵢpᵢ, with Σwᵢ = 1 and wᵢ ≥ 0.05.</text>
+<text x="360.0" y="887" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="13.5" font-weight="400" fill="#172337">Frozen head standardization → frozen calibrator normalization → positive-slope sigmoid.</text>
+<path d="M360 905 V913" fill="none" stroke="#46566A" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="15" y="913" width="690" height="33" rx="2" fill="#F5F7FA" stroke="#536277" stroke-width="0.85"/>
+<text x="360.0" y="934.5" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#536277">Cutoff 0.8233600276082677 → ADHD-associated or NoDX-associated classification</text>
+<text x="15" y="967" text-anchor="start" font-family="DejaVu Sans, sans-serif" font-size="13.2" font-weight="400" fill="#435165">At an exact tie, classify ADHD if the head-standardized score is ≥ −0.5979124618052899.</text>
 </svg>
