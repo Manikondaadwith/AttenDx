@@ -119,11 +119,11 @@ function DetailsForm({ previous, onSave, busy, heading, autoReportEmail }) {
       <div className="amfn-permission">
         <h3>Permission to proceed</h3>
         <p>AttenDx stores assessment files and task results with this analysis for research use. Participation is voluntary.</p>
-        {autoReportEmail && <p>Your verified account will receive the completed report by email. For minors and other participants, email contains a secure sign-in link. You can disable automatic email in Account Settings.</p>}
+        {autoReportEmail && <p>When report email is available and enabled, a notification goes to your verified address. For minors and other participants, it contains a secure sign-in link. You can turn off automatic email in Account Settings.</p>}
         <details>
           <summary>Read consent and data information <ArrowDown size={13} aria-hidden="true"/></summary>
           <p>Follow the approved consent or data-use procedure that applies to your project and keep its records separately. This form records your confirmation. Participants can stop at any time. Research outputs do not establish a diagnosis.</p>
-          <p>Recordings and task measurements are stored with this account. Amoeba does not receive these files or measurements. If automatic email is enabled in Account Settings, the verified account receives a report notification. Adult self-assessments may receive a PDF attachment; authorized assessments of other participants and minors receive an account-protected link. You can turn delivery off before analysis.</p>
+          <p>Recordings and task measurements are stored with this account. Private report explanations stay within AttenDx and do not send participant measurements to the external chat provider. When email delivery is available and enabled, your verified address can receive a notification. A PDF attachment may be offered for adult self-assessments; authorized assessments for other participants and minors use a secure sign-in link. You can turn email delivery off before analysis.</p>
         </details>
         {minor ? <>
           {permission("guardian_permission","A parent or legal guardian gave permission under the applicable procedure.")}
@@ -257,7 +257,7 @@ function Cognitive({ stage, data, heading, onChoose, onBack, onPdf, onSelectHist
         <ChevronRight size={16} aria-hidden="true"/>
       </button>)}
     </div>
-    {data.email_delivery!=="disabled" && <p className="amfn-helper">Your report will be emailed when ready.</p>}
+    {data.email_available && ["secure_link", "pdf_attachment"].includes(data.email_delivery) && <p className="amfn-helper">Report email is enabled. You can also open the report from Analysis History when it is ready.</p>}
     <div className="amfn-actions"><Back onClick={onBack} disabled={busy}/>
       {(data.cognition_recorded || data.cognition_compatible) && <button className="amfn-link" type="button" onClick={onReturn}>View analysis status <ArrowRight size={14} aria-hidden="true"/></button>}
     </div>
@@ -310,7 +310,7 @@ function Convergence({ visual, data, job, heading, onEdit, onChooseCognition, on
           <button className="amfn-link" type="button" onClick={onChooseCognition}>Choose cognitive source</button>
           <MultimodalAction onClick={onStart} disabled={busy || !data.can_begin} describedBy={data.can_begin ? undefined : "amfn-readiness"}>Begin analysis</MultimodalAction>
         </div>
-        {data.email_delivery!=="disabled" && <p className="amfn-helper">Your report will be emailed when ready.</p>}
+        {data.email_available && ["secure_link", "pdf_attachment"].includes(data.email_delivery) && <p className="amfn-helper">Report email is enabled. You can also open the report from Analysis History when it is ready.</p>}
       </div>}
     </section>
     {completed && <DeliveryNote job={job} onRetry={onRetry} busy={busy}/>}

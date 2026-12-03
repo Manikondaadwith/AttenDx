@@ -594,7 +594,14 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
       <StimulusArt/>
     </section>
     <p className="focus-detail">Research use only. Results and trial responses are saved to your account.</p>
-    {!linked && <p className="focus-detail"> {minor ? "A guardian must manage this assessment. The report is saved in the account; cross-assessment reuse is restricted for minors." : "Starting confirms you are taking the assessment yourself and agree to take part."} {autoReportEmail ? (minor ? " A secure sign-in link to the report is emailed to your verified account." : " Your completed report is automatically emailed to your verified account. Attachments may be retained or forwarded; use a private account.") : " Automatic report email is off for new assessments in this browser."}</p>}
+    {!linked && <>
+      <p className="focus-detail">{minor
+        ? "A guardian must manage this assessment. Cross-assessment reuse is restricted for minors."
+        : "Starting confirms you are taking the assessment yourself and agree to take part."}</p>
+      <p className="focus-detail">Your report is saved to your account. {autoReportEmail
+        ? "When email delivery is available and the required consent is recorded, we can notify your verified address. The email may contain a secure sign-in link instead of a PDF attachment."
+        : "Automatic report email is off for new assessments in this browser."}</p>
+    </>}
     {linked && phase!=="results" && <button className="focus-link" onClick={onDone}>Back to analysis</button>}
     {phase!=="results" && error && <p role="alert">{error}</p>}
     {!linked && <InProgress entries={drafts} onContinue={entry=>{

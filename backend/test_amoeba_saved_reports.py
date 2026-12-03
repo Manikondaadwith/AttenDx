@@ -93,6 +93,8 @@ class AmoebaSavedReportTests(unittest.TestCase):
     def test_threshold_display_uses_frozen_value_before_rounding(self):
         answer = self.answer("What is my report classification?")
         self.assertIn("threshold 0.823360", answer)
+        self.assertNotIn("AI provider", answer)
+        self.assertNotIn("Groq", answer)
 
     def test_band_power_matches_report_summary_and_stays_owner_scoped(self):
         # Same production summary as the ready card. Reject the excluded

@@ -73,7 +73,7 @@ export default function AccountSettings({ onClose, onDeleted, user, onUpdated, a
         {saved && <p role="status">Your name has been saved.</p>}
         <button className="primary-button" disabled={busy || !name.trim() || name.trim() === user?.name}>{busy ? "Saving…" : "Save changes"}</button>
       </form>
-      {onAutoReportEmail && <div className="account-profile-form"><label style={{display:"flex",alignItems:"center",gap:"10px"}}><input type="checkbox" style={{width:"auto"}} checked={autoReportEmail} onChange={event=>onAutoReportEmail(event.target.checked)}/> Automatically email new assessment reports</label><small>Saved for this account in this browser. Applies to new assessments, not previously queued email.</small></div>}
+      {onAutoReportEmail && <div className="account-profile-form"><label style={{display:"flex",alignItems:"center",gap:"10px"}}><input type="checkbox" style={{width:"auto"}} checked={autoReportEmail} onChange={event=>onAutoReportEmail(event.target.checked)}/> Send report notifications for new assessments</label><small>Saved for this account in this browser. Applies to new assessments when email delivery is available and the required consent is recorded. It does not affect previously queued emails.</small></div>}
       <div className="account-danger-copy"><strong>Delete account</strong><p>Permanently remove your account, files, and reports.</p></div>
       <div className="account-settings-actions">
         <button className="secondary-button" disabled={busy} onClick={onClose}>Close</button>

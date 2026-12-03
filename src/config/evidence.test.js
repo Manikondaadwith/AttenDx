@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { candidates, cohorts, recordingStatus, selectedResearchModel } from "./evidence.js";
+import { candidates, cohorts, negativePredictiveValue, researchPaperTitle, recordingStatus, selectedResearchModel } from "./evidence.js";
 
 test("candidate architecture and metrics stay bound to the exact frozen recipe", () => {
   assert.deepEqual(candidates.map(candidate => candidate.id), [
@@ -20,9 +20,15 @@ test("candidate architecture and metrics stay bound to the exact frozen recipe",
   }
 });
 
+test("the research brief uses the official paper title", () => {
+  assert.equal(researchPaperTitle, "Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification");
+});
+
 test("the public brief uses Model 3 with its frozen threshold and aggregate results", () => {
   const model = selectedResearchModel;
   assert.equal(model.id, "SHRINK__EEG_A__MRI_VBM__BEH_E+BEH_F@@BALANCED");
+  assert.equal(model.threshold.standardized, -0.5979124618052899);
+  assert.deepEqual(Object.keys(cohorts).map(split => (100 * negativePredictiveValue(model[split])).toFixed(2)), ["25.78", "37.50"]);
   assert.equal(model.threshold.calibrated, 0.8233600276082677);
   const metrics = ["AUC", "PR_AUC", "ACC", "BA", "SENS", "SPEC", "PRECISION", "F1", "F1_NODX", "MACRO_F1"];
   const observed = [

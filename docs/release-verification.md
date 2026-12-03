@@ -22,3 +22,13 @@ The owner confirmed the OAuth audience was set to In production. Historical owne
 ## Official documentation
 
 See the [research README](../README.md), [Amoeba documentation](amoeba.md), and [official figure exports](diagrams/EXPORTS.md). The fixtures and demo reports are not independent validation. See the [guarded Space runbook](../deployment/huggingface-overrides/README.md) for verification and rollback.
+
+## Final Research Brief and repository release
+
+The pre-release rollback pair is GitHub [`c2c8695`](https://github.com/Manikondaadwith/AttenDx/commit/c2c86955d025cab25c2a751bad79e466580e0bfa) / Vercel `dpl_63Jh4ukjWy6CZfGx2r94eYdqnAjL` and private Space `f179fe1e58aa9cf9f28fc5fd0fb0a7f4ba2f4c92`. Preserve the earlier checkpoints above. Look up the live production alias to identify the exact serving commit; a successful GitHub write alone does not establish deployment parity.
+
+- The Research Brief and README use the exact title **Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification** and distinguish AttenDx, AMFN Model 3 and Amoeba.
+- The two official landscape figures are the [model architecture](diagrams/model-architecture.svg) and [system architecture](diagrams/system-architecture.svg). Editable source and vector PDF/high-resolution PNG exports are in the [figure catalog](diagrams/EXPORTS.md). Research workflow is supplementary.
+- The [research source index](../research/README.md) documents the observed original training lineage and includes the byte-identical final fusion source. It does not distribute restricted originals containing participant IDs or imply an independent reproduction run.
+- A Vite build and 16 focused frontend/gateway tests passed. A Chromium walkthrough at 320, 390, 768 and 1363 CSS pixels covered public and signed-in layouts using read-only synthetic API responses. History, report sections and chat composer rendered without horizontal page overflow. Production report evidence above remains distinct from this fixture.
+- No participant report was created, changed, regenerated or deleted. Do not trigger the live consent workflow with simulated participant answers. Fresh owner-inbox delivery, active grant issuance, seven-day durability and the cached standalone PDF remain verification items unless separately proved.

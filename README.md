@@ -1,4 +1,6 @@
-# AttenDx: multimodal ADHD-pattern classification
+# AttenDx
+
+## Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification
 
 AttenDx studies whether resting-state EEG, T1-weighted structural MRI, and objective cognitive performance provide complementary signals for distinguishing ADHD from explicit NoDX in the Healthy Brain Network (HBN). The research software implements the frozen AMFN Model 3 ensemble and exposes its outputs through a research-use web application.
 
@@ -16,29 +18,29 @@ The eligible original-source development pool contained 323 participants. Thirte
 
 ## Research workflow
 
-![Research workflow from matched HBN inputs through development and historical evaluation](docs/diagrams/research-workflow.svg)
+[Supplementary research workflow](docs/diagrams/research-workflow.svg): cohort assembly, modality-specific processing, nested fitting and evaluation.
 
 ### Resting-state EEG
 
 The EEG preprocessing pipeline starts from original EEGLAB SET recordings at 500 Hz, with a HydroCel-129 montage and 128 active scalp channels. It uses PyPREP channel screening, Picard extended-Infomax ICA with ICLabel component handling, final 0.5–45 Hz filtering, resampling to 250 Hz, and protocol-based eyes-open/eyes-closed segmentation with residual quality checks. Welch spectra use four-second epochs with a two-second stride. The EEG classifier uses 37 eyes-closed features spanning regional absolute and relative powers and posterior alpha and aperiodic summaries.
 
-The EEG classifier is a feature-based residual multilayer perceptron. Each member applies fitted initial scaling, median imputation, adds 37 missingness indicators, and applies final scaling (37 → 74). A linear skip (74 → 1) runs in parallel with a residual path (74 → 8, tanh, training-only dropout 0.40, then 8 → 1). Its score is the sigmoid of the skip output plus 0.25 times the tanh of the residual output.
+The EEG classifier is a feature-based residual multilayer perceptron. Each member applies fitted initial scaling, median imputation, adds 37 missingness indicators, and applies final scaling (37 → 74). A linear skip (74 → 1) runs in parallel with a residual path (74 → 8, tanh, training-only dropout 0.40, then 8 → 1). For each member, add the linear skip to 0.25 times the tanh of the residual output, then apply the sigmoid. Average the eight member scores to obtain the EEG score.
 
 ### Structural MRI
 
-For voxel-based morphometry, DeepMRIPrep 0.3.0 produces modulated, spatially warped gray matter smoothed at 8 mm (s8mwp1). The 113 × 137 × 113 grid at 1.5 mm spacing is sampled at stride two in each dimension, giving 224,181 voxel values. Each member learns a mean/variance mask, subtracts a metadata-based ridge prediction, and selects the 256 voxels with the largest absolute Welch statistics on its training data. The 256 selected residuals are standardized, clipped to [−6, 6], multiplied by 0.35, and combined with six standardized covariates for a class-balanced, regularized logistic regression. The covariates cover acquisition indicators, sex, scan age and its square, and log total intracranial volume.
+For voxel-based morphometry, DeepMRIPrep 0.3.0 produces modulated, spatially warped gray matter smoothed at 8 mm (s8mwp1). The 113 × 137 × 113 grid at 1.5 mm spacing is sampled at stride two in each dimension, giving 224,181 voxel values. Each member learns a mean/variance mask, subtracts a metadata-based ridge prediction, and selects the 256 voxels with the largest absolute Welch statistics on its training data. The 256 selected residuals are standardized, clipped to [−6, 6], multiplied by 0.35, and combined with six standardized covariates for a 262-input class-balanced, regularized logistic regression. The covariates cover acquisition indicators, sex, scan age and its square, and log total intracranial volume.
 
 A separate regularized logistic regression uses only the six covariates. Within each member, the MRI score blends 75% metadata-only and 25% voxel-plus-metadata; the eight blended scores are then averaged. Metadata dependence remains a potential source of confounding.
 
 ### Cognitive performance
 
-The original-source research inputs include recorded ACE_SAAT outcomes from two 40-trial blocks (sustained and impulsive attention) and valid hit reaction times. The cognitive classifiers use five impulsive-condition features: sensitivity (d′), criterion, mean log reaction time, log standard deviation of log reaction time, and slow-response proportion. Empirical-Bayes priors, age normalization for SAAT features, and feature scaling are learned on training data. Age is not a direct behavioral classifier input.
+The original-source research inputs include recorded ACE_SAAT outcomes from two 40-trial blocks (sustained and impulsive attention) and valid hit reaction times. The cognitive classifiers use five impulsive-condition features: sensitivity (d′), criterion, mean log reaction time, log standard deviation of log reaction time, and slow-response proportion. Empirical-Bayes priors, feature clipping, age normalization for SAAT features, and scaling are learned on training data. Age is not a direct behavioral classifier input.
 
 The attention and executive-function classifier uses seven-input regularized discriminant analysis: five SAAT features and original NIH Toolbox Flanker and Card Sort scores. The attention-only classifier uses class-balanced, regularized logistic regression on the five SAAT features. Each classifier is averaged across its eight fitted members; the two resulting scores are then averaged.
 
 ### AMFN Model 3 and evaluation
 
-![AMFN Model 3 modality classifiers and score fusion](docs/diagrams/model-architecture.svg)
+![Figure 1. AMFN Model 3 — Multimodal Classification Architecture](docs/diagrams/model-architecture.svg)
 
 AMFN Model 3 combines the three modality scores by late fusion. It clips each score to [10⁻⁵, 1 − 10⁻⁵] before the weighted sum. The weights sum to one, with a minimum of 0.05 per modality, and are learned by minimizing class-balanced binary cross-entropy with shrinkage toward equal weights.
 
@@ -61,15 +63,20 @@ For historical evaluation, that training procedure is applied to the full develo
 | NoDX F1 | 38.37% | 51.43% |
 | Macro F1 | 57.36% | 68.91% |
 | Negative predictive value | 25.78% | 37.50% |
+| Matthews correlation coefficient (MCC) | 0.2785 | 0.4515 |
 | Confusion counts (TP / TN / FP / FN) | 171 / 33 / 11 / 95 | 54 / 9 / 2 / 15 |
 
 Average precision (AP) is computed with `average_precision_score`; it is not trapezoidal PR-AUC. Predicting ADHD for everyone would yield 85.81% development and 86.25% historical accuracy, but 50% balanced accuracy and zero specificity. Historical specificity is based on 11 NoDX participants.
 
 **Scope:** Historical results informed model selection, so the retrospective cohort is not independent external validation. Class imbalance and possible demographic or acquisition confounding limit generalization. Outputs are research classifications, not diagnoses or individual clinical risk estimates. Browser tasks are experimental proxies and have not been established as equivalent to original HBN or NIH measurements.
 
+## Scientific code and reproducibility
+
+[`backend/amfn/`](backend/amfn/) contains the deployed inference implementation, including signal and image preprocessing, fitted-transform adapters, modality scoring and the frozen decision rule. Inference code alone does not reproduce the original training experiment. Reproducing the reported fit and evaluation also requires the exact final training and evaluation source, the authorized HBN inputs and participant split, the pinned dependencies and external processing assets, and the private fitted artifact and contract. The [research source index](research/README.md) traces the recovered original inputs and scripts, includes the exact final fusion source snapshot, and records what is still restricted or missing. Participant data and fitted artifacts are not distributed in this repository.
+
 ## Application and deployment
 
-![Layered AttenDx system architecture](docs/diagrams/system-architecture.svg)
+![Figure 2. AttenDx — Layered System Architecture](docs/diagrams/system-architecture.svg)
 
 The [web application](https://atten-dx.vercel.app/) supports consent-gated multimodal intake, authenticated recording uploads, standalone cognitive assessments, signed original-source cognitive PDF import, compatible History reuse, report views and PDFs. Report notifications follow account preferences and authorization rules. Saved reports used in demonstrations illustrate application behavior; they are not additional validation cases.
 
@@ -103,3 +110,4 @@ Full scientific execution also needs the separate environment in [backend/amfn/r
 - Alexander et al., [Healthy Brain Network research resource](https://doi.org/10.1038/sdata.2017.181), 2017.
 - Pion-Tonachini, Kreutz-Delgado and Makeig, [ICLabel](https://pubmed.ncbi.nlm.nih.gov/31103785/), 2019.
 - Fisch et al., [DeepMRIPrep: structural MRI preprocessing](https://www.nature.com/articles/s43588-026-00953-7), 2026.
+
