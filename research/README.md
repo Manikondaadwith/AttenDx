@@ -14,17 +14,22 @@ AttenDx implements the frozen AMFN Model 3 model described in **Multimodal Neuro
 
 The labels above describe responsibility, not new import paths. Preserve the internal module names: pipeline imports, guarded deployment fingerprints and deserialization of fitted estimators depend on them. The runtime package manifest is not a research environment lockfile.
 
-## Recovered historical sources (restricted)
+## Source-only research release
 
-These are evidence of the actual research implementation, not reconstructed examples. The original notebooks and archives remain restricted. A verified [source-only snapshot of the final fusion stage](fusion/README.md) is included for inspection; its restricted parent inputs are not. Notebook cell numbers below are zero-based.
+The original restricted notebooks and archives are preserved outside Git. These source-derived adaptations make former notebook inputs explicit and keep private paths, measurements, and roster values in the authorized research workspace. They are not a new implementation of the model. The component guides record original and adapted checksums and describe the exact changes.
 
-| Research stage | Original source recovered | Verification and remaining boundary |
-| --- | --- | --- |
-| EEG: raw SET, screening, ICA, filtering, segmentation, Welch and feature tables | Original EEG preprocessing notebook and archived preprocessing source bundle | Notebook contains the original spectral pipeline and recovery passes. Archived variants and partial recoveries are not interchangeable. Notebook source and outputs include restricted identifiers; the authorized data release, preprocessing configuration and resulting table have to be matched before rerunning. |
-| MRI: T1 selection, normalized modulated gray matter, voxel sampling and training | Original DeepMRIPrep preprocessing notebook, cells 8–17; selected stable voxel-based research source, combined notebook cell 26 | Dedicated training source and the notebook cell are byte-identical. The upstream run recorded DeepMRIPrep 0.3.0; exact upstream weights/template digests and a portable environment lock are not established here. |
-| Behavior: original SAAT processing, normalization, NIH integration and classifier fitting | Original SAAT extraction notebook; selected strict-cohort behavioral research source, combined notebook cell 30 | Dedicated training source and its combined notebook cell are byte-identical. Original SAAT and NIH data access is required; browser task estimates cannot substitute for those measurements. |
-| Matched dataset, fold-local transforms and base fits | Original base training archive member `TRAINING_SOURCE.py`; combined notebook cell 31 | Archive checksum matches the research record and all entries pass ZIP CRC checks. The source and notebook cell agree except for trailing line endings. This source contains restricted cohort-related literals and requires approved participant inputs and split manifests. |
-| Repeated ensemble fitting, OOF fusion, calibration, threshold selection, evaluation and export | Original final fusion archive member `ULTIMATE_FUSION_SOURCE.py`; combined notebook cell 34 | Archive checksum matches the research record, all entries pass ZIP CRC checks, and the source is byte-identical to the notebook cell and parses as Python. It loads the original base-training source from its upstream archive. Neither archive was executed or unpickled during this review. |
+| Stage | Recovered source and local entry points |
+| --- | --- |
+| Dataset preparation | [Dataset lineage and private manifest checks](data_preparation/README.md). The manifest checker validates structure, not identity from scratch. |
+| EEG | [Original resting-state preprocessing, recovery, and exact EEG fit definitions](eeg/README.md). |
+| Structural MRI | [Original acquisition QC, DeepMRIPrep runner, and final VBM member primitives](mri/README.md). A later Stable-VBM comparison is not the frozen branch. |
+| Cognition and behavior | [Original ACE SAAT extraction, NIH joins, psychometrics, and strict-cohort research source](behavior/README.md). An older notebook contained an embedded roster and was not the original SAAT extraction. |
+| Base training | [Adapted archived base-training source and config schema](base/README.md). |
+| Fusion, calibration, and evaluation | [Byte-identical archived final source plus a separate portable execution adaptation](fusion/README.md). |
+
+See [SOURCE_INTEGRITY.sha256](SOURCE_INTEGRITY.sha256) for the tracked source-only package. The exact archived final fusion snapshot remains an archival listing, not a safe default execution command. Use the adapted entry points with the documented private inputs.
+
+Keep the input and output trees outside the checkout. Never commit participant rows, credentials, recordings, report PDFs, split memberships, individual predictions, caches or fitted artifacts. Use synthetic records only for the documented smoke checks.
 
 ## Execution order and input/output contracts
 
@@ -36,4 +41,4 @@ These are evidence of the actual research implementation, not reconstructed exam
 
 ## Sharing limits
 
-Share the application source only with authorized collaborators, and only after reviewing tracked files and reachable history, third-party code and pretrained resource terms separately from HBN access terms. The [DeepMRIPrep upstream repository](https://github.com/wwu-mmll/deepmriprep) lists an MIT code license; check the exact deployed dependency and template/weight terms before redistribution. Access to Git does not convey any dataset or model redistribution rights, and this guide grants no license. Private reports, credentials, participant-level data, raw notebooks, restricted archives and fitted artifacts are not intended for sharing. A complete sanitized source-only research bundle, approved data access, pinned research dependencies and an end-to-end reproduction check are still required before claiming complete reproducibility.
+Share the application source only with authorized collaborators, and only after reviewing tracked files and reachable history, third-party code and pretrained resource terms separately from HBN access terms. The [DeepMRIPrep upstream repository](https://github.com/wwu-mmll/deepmriprep) lists an MIT code license; check the exact deployed dependency and template/weight terms before redistribution. Access to Git does not convey any dataset or model redistribution rights, and this guide grants no license. Private reports, credentials, participant-level data, raw notebooks, restricted archives and fitted artifacts are not intended for sharing. Approved data and original manifests, exact reference resources, a pinned historical research environment, and an end-to-end parity check are still required before claiming complete reproducibility. No private-data reproduction was run for this release.

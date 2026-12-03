@@ -1,0 +1,15 @@
+{
+  "input_root": "inputs",
+  "output_root": "outputs",
+  "eeg_features_csv": "inputs/eeg/participant_features.csv",
+  "frozen_split_csv": "inputs/manifests/FROZEN_544_DEV_TEST_SPLIT.csv",
+  "qc_exclusions_csv": "inputs/manifests/approved_eeg_qc_exclusions.csv",
+  "historical_outer_folds_csv": "inputs/manifests/FUSION_OUTER_FOLDS.csv",
+  "saat_csv": "inputs/behavior/ACE_SAAT.csv",
+  "nih_scores_csv": "inputs/behavior/NIH_Scores_R11.csv",
+  "age_metadata_tsv": "inputs/metadata/study-HBN_desc-participants.tsv",
+  "regional_cache": "inputs/mri-cache/regional.zip",
+  "deep_cache": "inputs/mri-cache/deep.zip",
+  "mri_root": "inputs/mri",
+  "resume_directory": null
+}

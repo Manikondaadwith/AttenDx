@@ -1,0 +1,17 @@
+archive_sha256:
+  mri_preprocessing_dhanush(1).ipynb: 76bdca3dcb2c572673b965c5fbc4646890979e2d89ebfd411b1c3a26703e0f93
+  improving-train-metrics-hbn(3).ipynb: 570acd60505f725ec6f115c6e3fbe0a5895afde40394afcb7a6dd75a5852b5fa
+source_cell_sha256 (exact UTF-8 cell source):
+  mri_preprocessing_dhanush(1).ipynb, cell 8: e22cb3b255bebabd1308ec97e17c8a2d2f89cf73c947d31610d470b9456aae8d
+  mri_preprocessing_dhanush(1).ipynb, cell 9: 4e1c1df35803d98aca92edd9655531d587b4dff7354e4751379d8c80fb45d081
+  mri_preprocessing_dhanush(1).ipynb, cell 10: 0a4ed00c6ce708de72ad52c28efa37a4272952b7c34d92e20073ed4908e77b2a
+  mri_preprocessing_dhanush(1).ipynb, cell 12: d1f2b21b082150c5bedc1c7251db2dd3d9a864b12d58e2563960a4bacd3a5d8d
+  mri_preprocessing_dhanush(1).ipynb, cell 17: 9af635599bf66b004f4055596c7b35b1e7f97c2b4cc522ce886daff9443e6463
+  improving-train-metrics-hbn(3).ipynb, cell 24: dd00ded82257e0a0133709c08364bc97fdd16cadbfe2cba32cb52c98ae6efd99
+  improving-train-metrics-hbn(3).ipynb, cell 31: 1a11af61aa4208dee784288822ba88fd90fb60e1e0bae99c2aba45d758e622c1
+
+adapted_file_sha256:
+  56fd401544e1d16cf63dfb74f677e974ade97748a28278fd4248b0dc7de257bd  preprocess.py
+  e6987b5937d481bdd3b1632b3ec8020fe1527c875cdfb581e708b75f221fe896  training.py
+  345a3367d953fd846b03af1ac78822c5142d6b83068169aea77ca88d8a66d6f1  README.md
+  c6f88fccec5e7fc69eaa5ef28e41cfc3b0ba8d0e0b1572631bcef124bb580a0f  test_training.py
