@@ -56,7 +56,7 @@ def main():
     result = api.create_commit(SPACE, repo_type="space", parent_commit=info.sha,
                                operations=[CommitOperationAdd(path_in_repo=target, path_or_fileobj=source)
                                            for target, source in files.items()],
-                               commit_message="Correct audited AttenDx report and intake workflows")
+                               commit_message=manifest.get("commit_message", "Publish audited AttenDx source overlay"))
     print(result.oid)
 
 
