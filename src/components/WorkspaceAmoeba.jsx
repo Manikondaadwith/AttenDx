@@ -5,7 +5,7 @@ import AmoebaMark from "./AmoebaMark.jsx";
 import { useAmoebaDraft } from "./useAmoebaDraft.js";
 import { useAmoebaWindow } from "./useAmoebaWindow.js";
 import { readExplanationSeen, saveExplanationSeen, explanationUnread } from "../services/amoebaWindow.js";
-import { amoebaActive, amoebaRequest, readAmoebaEvents } from "../services/amoebaClient.js";
+import { amoebaActive, amoebaRequest, followAmoebaStream } from "../services/amoebaClient.js";
 import { getReportVisual } from "../services/participantRepository.js";
 import { explainReport } from "../services/explainReport.js";
 import "./workspace-amoeba.css";
@@ -45,7 +45,10 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
     ]).then(([eeg,mri])=>{
       if(controller.signal.aborted)return;
       setReviewed({id:analysisId,text:explainReport(report,eeg,mri)});
-      setReviewing(false);
+    }).catch(() => {
+      if (!controller.signal.aborted) setReviewed(null);
+    }).finally(() => {
+      if (!controller.signal.aborted) setReviewing(false);
     });
     return()=>controller.abort();
   },[route,analysisId,reportAvailable,sessionKey]);
@@ -56,7 +59,7 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
     setSeen(previous=>new Set([...previous,analysisId].slice(-100)));
   },[open,hidden,unread,analysisId,sessionKey]);
   useEffect(()=>saveExplanationSeen(sessionKey,seen),[sessionKey,seen]);
-  const suggested = route === "Analysis" ? []
+  const suggested = route === "Analysis" ? (reportAvailable ? ["What does my score mean?", "What does my EEG show?", "What does my MRI show?"] : [])
     : route === "Analysis progress" || route === "Multimodal analysis" ? ["What is happening right now?", "What should I do next?"]
     : route === "Cognitive assessment" ? ["How do these tasks work?"] : ["Where can I find my reports?"];
   const [turns, setTurns] = useState([]);
@@ -90,21 +93,26 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
     const controller = new AbortController();
     stream.current = controller;
     setDisconnected(false);
-    let active = true;
     try {
-      const response = await amoebaRequest("/stream", { signal: controller.signal, token: credential.current });
-      await readAmoebaEvents(response.body, event => {
-        if (controller.signal.aborted) return;
-        if (event.type === "snapshot") {
-          active = amoebaActive(event.turns.at(-1)?.status);
-          setTurns(event.turns);
-        } else if (event.type === "delta") {
-          active = amoebaActive(event.status);
-          setTurns(previous => previous.map(turn => turn.id === event.id
-            ? { ...turn, answer: turn.answer + event.text, status: event.status, notice: event.notice } : turn));
-        }
-      });
-      if (active && !controller.signal.aborted) setDisconnected(true);
+      await followAmoebaStream(
+        () => amoebaRequest("/stream", { signal: controller.signal, token: credential.current }),
+        event => {
+          if (event.type === "snapshot") {
+            setTurns(previous => {
+              if (event.turns.length) return event.turns;
+              // A restarted backend loses temporary history. Don't leave a
+              // phantom active response or silently discard the visible text.
+              return previous.map(turn => amoebaActive(turn.status)
+                ? { ...turn, status: "interrupted", notice: "The server lost this response. Send the question again to retry.", canResume: false }
+                : { ...turn, canResume: false });
+            });
+          } else if (event.type === "delta") {
+            setTurns(previous => previous.map(turn => turn.id === event.id
+              ? { ...turn, answer: turn.answer + event.text, status: event.status, notice: event.notice } : turn));
+          }
+        },
+        controller.signal,
+      );
     } catch {
       if (!controller.signal.aborted) setDisconnected(true);
     }
@@ -267,7 +275,7 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
         <div className="amoeba-messages" ref={messages}>
           {explanation && <article className="amoeba-turn"><strong>Your report overview</strong><Suspense fallback={<p style={{whiteSpace:"pre-wrap"}}>{explanation}</p>}><AmoebaMessage>{explanation}</AmoebaMessage></Suspense><small>Based on the saved report · Processed locally</small></article>}
           {!floating.privacySeen && <aside className="amoeba-first-use" aria-label="Amoeba privacy notice">
-            <p>Amoeba sends messages to Groq for AI processing. Leave out private or participant information.</p>
+            <p>General AI chat uses Groq. Saved-report explanations stay in AttenDx. Leave private or participant information out of chat.</p>
             <button type="button" onClick={() => { floating.dismissPrivacy(); composer.current?.focus(); }}>Got it</button>
           </aside>}
           {generating && latest && !visibleTurns.some(turn=>turn.id===latest.id) && <p className="amoeba-loading">Finishing an earlier conversation. <button type="button" onClick={stop}>Stop response</button></p>}
@@ -281,7 +289,7 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
             {!amoebaActive(turn.status) && <div className="amoeba-turn-actions">
               {turn.answer && <CopyAnswer answer={turn.answer}/>}
               {turn.notice && <small role="status">{turn.notice}</small>}
-              {turn.notice && turn.id === latest?.id && (!liveStage || turn.stage===liveStage || route==="Analysis") && <button type="button" onClick={() => send(turn.id)} disabled={submitting}>{turn.answer ? "Continue response" : "Retry response"}</button>}
+              {turn.notice && turn.canResume !== false && turn.id === latest?.id && (!liveStage || turn.stage===liveStage || route==="Analysis") && <button type="button" onClick={() => send(turn.id)} disabled={submitting}>{turn.answer ? "Continue response" : "Retry response"}</button>}
             </div>}
           </article>)}
           {disconnected && <p className="amoeba-notice" role="alert">The response stream disconnected. <button type="button" onClick={connect}>Reconnect</button></p>}

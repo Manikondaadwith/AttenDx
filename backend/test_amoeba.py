@@ -156,6 +156,18 @@ class AmoebaTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code,202,response.text)
             self.assertIn("Model score 0.410",response.json()["turns"][-1]["answer"])
             self.assertEqual(prompts,[])
+            for question, expected in (
+                ("What does my score mean?", "not a personal probability"),
+                ("What does that mean?", "Model score 0.410"),
+                ("What about my focus?", "Accuracy 80.0%"),
+                ("Tell me more", "Accuracy 80.0%"),
+                ("Do I have ADHD?", "cannot tell you whether you have ADHD"),
+                ("Compare with the previous assessment", "can’t compare"),
+            ):
+                answer = await self.client.post(route, headers=self.owner, json=request | {"message": question})
+                self.assertEqual(answer.status_code, 202, answer.text)
+                self.assertIn(expected, answer.json()["turns"][-1]["answer"])
+            self.assertEqual(prompts, [])
             response=await self.client.post(route,headers=self.owner,json=request|{"message":"What is ADHD?"})
             self.assertEqual(response.status_code,202)
             await self.client.get("/api/amoeba/stream",headers=self.owner)
@@ -163,6 +175,22 @@ class AmoebaTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("shared_report_summary",str(prompts[0]))
         self.assertNotIn("Model score 0.410",str(prompts[0]))
         self.assertNotIn("private-path",str(prompts[0]))
+
+    async def test_saved_report_is_verified_for_completed_progress(self):
+        analysis = participants.create_workspace_analysis(
+            participants.AnalysisCreate(analysis_type="multimodal"), self.owner["Authorization"])
+        identifier = analysis["session_id"]
+        with closing(auth.db()) as conn, conn:
+            conn.execute("""INSERT INTO report_jobs
+                (job_id,session_id,owner_user_id,fingerprint,inputs_json,created_at,status,phase)
+                VALUES ('job',?,?,'fixture','{}','2026-11-29','completed','completed')""",
+                (identifier, "owner"))
+        response = await self.client.post("/api/amoeba/turn", headers=self.owner,
+            json={"message": "Do I need to upload the files again?", "route": "Analysis progress", "analysis_id": "job"})
+        self.assertEqual(response.status_code, 202, response.text)
+        turn = response.json()["turns"][-1]
+        self.assertEqual(turn["stage"], "report_unavailable")
+        self.assertIn("could not be verified", turn["answer"])
 
     async def test_stops_preserve_partial_output_and_history_is_session_specific(self):
         started = asyncio.Event()

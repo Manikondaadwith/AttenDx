@@ -40,3 +40,35 @@ export async function readAmoebaEvents(stream, onEvent) {
     reader.releaseLock();
   }
 }
+
+// Gateway streams can close before the backend finishes. Reopen the read-only
+// stream and replay its snapshot; never submit the turn again.
+export async function followAmoebaStream(openStream, onEvent, signal, delays = [350, 900, 2000, 3500]) {
+  for (let attempt = 0; !signal.aborted; attempt += 1) {
+    let active = true;
+    try {
+      const response = await openStream();
+      await readAmoebaEvents(response.body, event => {
+        if (signal.aborted) return;
+        if (event.type === "snapshot") active = amoebaActive(event.turns.at(-1)?.status);
+        else if (event.type === "delta") active = amoebaActive(event.status);
+        onEvent(event);
+      });
+      if (!active || signal.aborted) return;
+    } catch (error) {
+      if (signal.aborted) return;
+      if (attempt >= delays.length) throw error;
+    }
+    if (attempt >= delays.length) throw new Error("The response stream disconnected.");
+    await new Promise(resolve => {
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, delays[attempt]);
+      signal.addEventListener("abort", done, { once: true });
+      if (signal.aborted) done();
+    });
+  }
+}

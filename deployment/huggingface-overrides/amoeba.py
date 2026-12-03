@@ -14,8 +14,10 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from amoeba_context import PRIVATE_TEXT, SYSTEM, workspace_context, status_answer, local_report_answer
-import re
+from amoeba_context import (
+    PRIVATE_TEXT, SYSTEM, is_status_question, local_report_answer,
+    report_question_topics, status_answer, workspace_context,
+)
 from auth import _bearer, _session_claims, user_from_token
 
 router = APIRouter(prefix="/api/amoeba", tags=["AMOEBA"])
@@ -291,11 +293,19 @@ async def start_turn(request: Request, session=Depends(identity)):
     if payload.resume_turn and previous and previous["id"]==payload.resume_turn and previous.get("report_access")!=report_access:
         raise HTTPException(409,"Report-sharing permission changed. Ask a new question.")
     scope, context = await run_in_threadpool(workspace_context, key[0], payload.route, payload.analysis_id, report_access, payload.ui_stage)
-    local_answer=None
-    if not payload.resume_turn and re.search(r"^(?:what(?: is|\'s) happening(?: right now| now)?|what should i do next|where am i|what screen am i on|what page am i on|what(?: is|\'s) the current (?:status|stage)|is my report ready|what(?: is|\'s) my analysis status)[?.! ]*$",message,re.I):
-        local_answer=status_answer(context)
-    elif not payload.resume_turn and payload.route=="Analysis" and payload.analysis_id and not report_access and re.search(r"\b(?:report|results?|classification|my (?:eeg|mri|cognitive|attention|focus|flexibility|score))\b",message,re.I):
-        local_answer=await run_in_threadpool(local_report_answer,key[0],payload.analysis_id,message)
+    local_answer = None
+    report_topics = ()
+    if not payload.resume_turn and is_status_question(context, message):
+        local_answer = status_answer(context)
+    elif not payload.resume_turn and payload.route == "Analysis" and payload.analysis_id:
+        prior_topics = ()
+        if (previous and previous.get("local_only") and previous["scope"] == scope
+                and previous.get("view_id") == payload.analysis_id
+                and previous.get("context", {}).get("page") == "Analysis"):
+            prior_topics = previous.get("report_topics", ())
+        report_topics = report_question_topics(message, prior_topics)
+        if report_topics:
+            local_answer = await run_in_threadpool(local_report_answer, key[0], payload.analysis_id, report_topics)
     if local_answer is None and not provider:
         raise HTTPException(503,"AMOEBA is unavailable. The server AI provider needs configuration.")
     await run_in_threadpool(identity, request.headers.get("authorization"))
@@ -320,7 +330,7 @@ async def start_turn(request: Request, session=Depends(identity)):
         turn = {"id": uuid4().hex, "question": message, "answer": "", "scope":scope, "context":context, "report_access":report_access, "view_id":payload.analysis_id}
         conversation.turns.append(turn)
     if local_answer is not None:
-        turn.update(answer=local_answer,status="complete",notice="",local_only=True)
+        turn.update(answer=local_answer, status="complete", notice="", local_only=True, report_topics=report_topics)
         conversation.notify()
     else:
         turn.update(status="thinking", notice="")
