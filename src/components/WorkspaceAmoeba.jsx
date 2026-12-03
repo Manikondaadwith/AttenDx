@@ -273,11 +273,7 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
         floating.saveScroll(element.scrollTop, element.scrollHeight - element.scrollTop - element.clientHeight < 56);
       }}>
         <div className="amoeba-messages" ref={messages}>
-          {explanation && <article className="amoeba-turn"><strong>Your report overview</strong><Suspense fallback={<p style={{whiteSpace:"pre-wrap"}}>{explanation}</p>}><AmoebaMessage>{explanation}</AmoebaMessage></Suspense><small>Based on the saved report · Processed locally</small></article>}
-          {!floating.privacySeen && <aside className="amoeba-first-use" aria-label="Amoeba privacy notice">
-            <p>General AI chat uses Groq. Saved-report explanations stay in AttenDx. Leave private or participant information out of chat.</p>
-            <button type="button" onClick={() => { floating.dismissPrivacy(); composer.current?.focus(); }}>Got it</button>
-          </aside>}
+          {explanation && <article className="amoeba-turn"><strong>Your report overview</strong><Suspense fallback={<p style={{whiteSpace:"pre-wrap"}}>{explanation}</p>}><AmoebaMessage>{explanation}</AmoebaMessage></Suspense></article>}
           {generating && latest && !visibleTurns.some(turn=>turn.id===latest.id) && <p className="amoeba-loading">Finishing an earlier conversation. <button type="button" onClick={stop}>Stop response</button></p>}
           {loading && <p className="amoeba-loading" role="status">Opening conversation…</p>}
           {!loading && !visibleTurns.length && !error && !explanation && <div className="amoeba-greeting"><AmoebaMark size={110}/><p>How can I help?</p></div>}
@@ -312,7 +308,7 @@ export default function WorkspaceAmoeba({ hidden, route, analysisId, sessionKey,
             {generating ? <Square size={15} fill="currentColor"/> : <ArrowUp size={19}/>}
           </button>
         </div>
-        <p id="amoeba-help-footer" className="amoeba-footer">Research assistance, not clinical diagnosis.</p>
+        <p id="amoeba-help-footer" className="amoeba-footer">Research assistance, not clinical diagnosis. <a href="/privacy-policy.html" target="_blank" rel="noopener noreferrer">Chat privacy</a></p>
       </form>
       {!floating.compact && <button className="amoeba-resize" type="button" aria-label="Resize Amoeba window with the arrow keys"
         aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" title="Resize Amoeba window" {...floating.resize}>

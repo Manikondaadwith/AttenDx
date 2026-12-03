@@ -1,5 +1,7 @@
 # AttenDx behavioral assessments
 
+This document describes the legacy two-task browser protocol. See [AttenDx Focus](attendx-focus.md) for the current standalone and linked flow.
+
 ## Scope and protocol
 
 The participant-facing task names are Focus and Rule Shift. These are custom research-inspired browser tasks, are not diagnostic, and are not validated as model inputs. The fixed protocol contains 20 scored Focus trials followed by 30 scored Rule Shift trials. Task version is `attendx-flanker-cardsort-v2`; feature schema is `attendx-behavioral-features-v2`. Legacy internal field names remain in the raw schema for traceability and are not shown in the participant interface.

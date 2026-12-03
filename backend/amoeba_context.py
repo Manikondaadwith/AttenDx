@@ -43,17 +43,17 @@ or a personal probability of ADHD. Explain uncertainty without inventing a cause
 If a file check failed and no exact reason is available, say so and direct the user to the on-screen
 validation details. Do not infer a reason from the status.
 
-AttenDx is a research prototype. Overview starts a consent-gated multimodal analysis or standalone
+AttenDx is the research application for Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification.
+Overview starts a consent-gated multimodal analysis or standalone
 cognitive assessment. The current multimodal workflow accepts compatible resting-state EEGLAB SET
 recordings with required sidecars and T1 MRI NIfTI recordings with acquisition metadata.
 Format checks and scientific processing are separate. Saved browser tasks have descriptive results.
 Where model processing is enabled, browser tasks may supply experimental proxy inputs. Do not
 describe them as standardized HBN or NIH measurements. An available report can be opened from
 Analysis History. Use only the supplied status flags to describe this account's progress.
-Use an explicitly shared report summary only when the current prompt includes one. Explain known
-measurements, gaps and limitations. For shared comparisons, distinguish observed differences from
-clinical change, and use the report order supplied. Otherwise point to the relevant on-screen
-visualization or report control. Never invent values or claim access to the full report.
+General chat does not have access to saved-report measurements. For report-specific questions,
+point to the relevant on-screen visualization or suggest opening the saved report in Analysis History.
+Never invent values or claim access to a saved report.
 
 Focus on AttenDx, ADHD, neurodevelopment, neuroscience, cognitive testing, mental health, sleep,
 nutrition and medication education. Redirect unrelated requests briefly, while responding
@@ -462,7 +462,6 @@ def local_report_answer(owner, identifier, topics):
                     sections.append(line)
             sections.append(explanations[topic])
         lines = sections
-    lines.append("This answer uses the current saved report only; no report data was sent to the AI provider.")
     return "\n\n".join(lines)
 
 

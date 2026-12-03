@@ -2,11 +2,11 @@
 
 ## Existing training-side variables
 
-The supplied HBN field documentation names `NIH7_Flanker`, `NIH7_Flanker_P`, `NIH7_Card`, and `NIH7_Card_P`. These are standardized task summary scores and percentiles. No model training notebook, preprocessing implementation, serialized model, or exact feature-vector builder was found in this application checkout, so the exact model input columns, ordering, transformations, percentile use, missing-value handling, and input dimensions cannot be verified here.
+The supplied HBN field documentation names `NIH7_Flanker`, `NIH7_Flanker_P`, `NIH7_Card`, and `NIH7_Card_P`. These are standardized task summary scores and percentiles. The frozen inference adapter and ordered feature contract govern the original-source path. The two fitted cognitive classifiers use five SAAT features and, for the combined classifier, two original NIH score values. NIH percentiles do not replace the original scores.
 
 ## AttenDx measurements
 
-The application stores raw scored trial events and derives custom task measurements under the versioned `attendx_flanker_*` and `attendx_dccs_*` prefixes. Participant-facing names are Focus and Rule Shift. Measures include accuracy, condition accuracy, response-time summaries, condition differences, omissions, perseverative errors, event counts, and quality flags. They remain attached to the participant assessment session.
+The legacy two-task protocol stores raw scored trial events and derives custom task measurements under the versioned `attendx_flanker_*` and `attendx_dccs_*` prefixes. Participant-facing names are Focus and Rule Shift. Measures include accuracy, condition accuracy, response-time summaries, condition differences, omissions, perseverative errors, event counts, and quality flags. They remain attached to the participant assessment session.
 
 ## Compatibility status
 
@@ -17,8 +17,8 @@ The application stores raw scored trial events and derives custom task measureme
 | `NIH7_Card` | Rule Shift trial accuracy and transition measures | Related construct; not score-equivalent |
 | `NIH7_Card_P` | Rule Shift trial accuracy and transition measures | No validated percentile mapping |
 
-No exact mapping is validated. Custom accuracy, reaction time, interference, switch-cost, or perseverative-error measures must not be converted to NIH Toolbox scores or percentiles. The current application does not pass these custom fields to a trained model.
+No exact mapping is validated. Custom accuracy, reaction time, interference, switch-cost, or perseverative-error measures must not be converted to NIH Toolbox scores or percentiles. These legacy measurements do not satisfy the original-source model contract.
 
-## Needed before integration
+## Current deployment
 
-Inspect the actual training and preprocessing source when it is available. Record the exact source columns and order, transformations, missing-data policy, model input dimension, and model version. Any use of Focus or Rule Shift as a replacement or additional feature requires a documented compatibility study and likely a retrained model with a versioned feature schema. Until then, model compatibility remains pending and multimodal classification stays unavailable.
+The current [AttenDx Focus protocol](attendx-focus.md) reports descriptive browser results. The private multimodal deployment supports explicitly labeled experimental proxies for eligible demonstration runs. This is not a validated conversion to HBN measurements or NIH scores. Verified original-source inputs follow the signed import or eligible History workflow described in [multimodal intake](multimodal-workspace.md). The original research evaluation does not establish performance for browser proxies.

@@ -101,7 +101,7 @@ export default function WorkspaceSetup({ accountId, onComplete, onSignOut }) {
         </summary>
         <div className="ad-onboarding-amoeba-copy">
           <h2>Adaptive Multimodal Overview and Evidence-Based Assistance</h2>
-          <p>Amoeba will help you navigate AttenDx, understand assessment concepts and explore the research behind your results. It can explain saved reports within AttenDx without sending report data to the external AI provider.</p>
+          <p>Amoeba helps you navigate AttenDx, understand assessment concepts, and explore the research behind your saved results.</p>
           <p className="ad-onboarding-amoeba-note">Available when you need it. Always optional.</p>
         </div>
       </details>

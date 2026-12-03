@@ -117,121 +117,211 @@ def research():
     f.save()
 
 
+def block(f,x,y,w,h,title,lines=(),style=NEUTRAL):
+    fill, edge=style
+    f.rect(x,y,w,h,fill,edge)
+    tx=x+w/2
+    step=18
+    ty=y+h/2-(len(lines)*step)/2+5
+    f.text(tx,ty,title,14,True,edge,"middle")
+    for i,t in enumerate(lines,1):
+        f.text(tx,ty+step*i,t,14,False,FG,"middle")
+
+
+def wire(f,x,y,a,b=None,**options):
+    f.path(f"M{x} {y} H{a}" if b is None else f"M{x} {y} H{a} V{b}",**options)
+
+
+def node(f,x,y,r,label,style):
+    fill, edge=style
+    f.parts.append(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{fill}" stroke="{edge}" stroke-width="1.15"/>')
+    f.text(x,y+4.5,label,14,True,edge,"middle")
+
+
+def layer(f,x,y,label):
+    # A stack of representative units, not a count of visible dots.
+    f.rect(x-15,y-22,30,44,EEG[0],EEG[1])
+    for dy in (-10,0,10):
+        f.parts.append(f'<circle cx="{x}" cy="{y+dy}" r="2.4" fill="{EEG[1]}"/>')
+    f.text(x,y+39,label,13.5,True,EEG[1],"middle")
+
+
 def architecture():
-    f = Figure("model-architecture", 720, 986, "Exact EEG residual network, MRI score blend, cognitive classifier ensemble, and frozen multimodal fusion and decision logic.")
-    f.head(22, "A", "Resting-state EEG · one fitted member", EEG)
-    f.box(15, 32, 690, 77, "37 eyes-closed spectral features → 74 model inputs",
-          ("Fitted input scaling → median imputation and append 37 missingness indicators",
-           "→ fitted output scaling; transformations learned on training data."), EEG)
-    f.path("M360 109 V118 H157 V128")
-    f.path("M360 118 H515 V128")
-    f.box(15, 128, 284, 52, "Linear skip", ("Linear 74 → 1",), EEG)
-    f.box(319, 128, 386, 52, "Nonlinear residual", ("Linear 74 → 8 → tanh → dropout 0.40 → linear 8 → 1",), EEG)
-    f.path("M157 180 V221 H360 V230")
-    f.path("M512 180 V189")
-    f.box(319, 189, 386, 28, "Apply tanh to residual output, then × 0.25", scheme=EEG)
-    f.path("M512 217 V221 H360", arrow=False)
-    f.box(15, 230, 690, 30, "Add skip and scaled residual → sigmoid → mean over 8 EEG members", scheme=EEG)
-    f.label(15, 280, "Dropout is active only during training; inference uses the frozen network in evaluation mode.")
+    f=Figure("model-architecture",1000,710,"Three parallel feature-based modality branches with the exact frozen classifiers, eight-member aggregation, and common multimodal fusion and decision logic.")
+    f.text(18,27,"AMFN Model 3 — Multimodal Classification Architecture",23,True)
+    for x,t in ((18,"MODALITY INPUT"),(190,"FITTED REPRESENTATION"),(393,"PER-MEMBER CLASSIFIER"),(741,"ENSEMBLE"),(857,"SCORE")):
+        f.text(x,53,t,13,True,MUTED)
 
-    f.head(308, "B", "Structural MRI · one fitted member", MRI)
-    f.box(15, 319, 423, 77, "T1-weighted MRI → DeepMRIPrep",
-          ("Normalized, modulated gray matter; 8 mm smoothing.",
-           "113 × 137 × 113 grid, stride 2 → 224,181 voxels."), MRI)
-    f.box(461, 319, 244, 77, "Six covariates",
-          ("Age, age², sex, two acquisition", "flags and log intracranial volume"), MRI)
-    f.path("M226 396 V413")
-    f.path("M582 396 V404 H408 V413")
-    f.path("M582 396 V413")
-    f.box(15, 413, 423, 87, "Voxel-plus-metadata logistic regression",
-          ("Fitted mask, nuisance adjustment and Welch selection.",
-           "256 voxels: scale, clip to ±6 and multiply by 0.35.",
-           "Join scaled covariates; use frozen fitted transforms."), MRI)
-    f.box(461, 413, 244, 87, "Metadata-only model",
-          ("Logistic regression on six", "covariates; own fitted scaler."), MRI)
-    f.path("M226 500 V509 H360 V518")
-    f.path("M582 500 V509 H360", arrow=False)
-    f.box(15, 518, 690, 30, "Blend 75% metadata-only + 25% voxel-plus-metadata → mean over 8 MRI members", scheme=MRI)
+    # EEG lane.
+    f.rect(12,64,934,137,"#FAFDFC",EEG[1])
+    block(f,20,94,153,62,"Resting-state EEG",("37 eyes-closed","spectral features"),EEG)
+    wire(f,173,125,186)
+    block(f,186,79,191,93,"Fitted initial scaling",("Median impute + 37 flags", "Fitted final scaling → 74"),EEG)
+    wire(f,377,125,392)
+    layer(f,407,125,"74")
+    f.path("M422 125 H433 V91 H630 V125 H648")
+    f.text(529,82,"Linear skip (74 → 1)",14,True,EEG[1],"middle")
+    f.path("M433 125 H445 V149 H454")
+    layer(f,469,149,"8")
+    wire(f,484,149,492)
+    block(f,492,126,100,46,"Tanh",("Dropout 0.40",),EEG)
+    wire(f,592,149,600)
+    block(f,600,131,35,36,"1",style=EEG)
+    wire(f,635,149,641)
+    f.path("M641 149 V171 H662 V139")
+    f.text(662,190,"Tanh × 0.25",13.5,True,EEG[1],"middle")
+    node(f,662,125,14,"+",EEG)
+    wire(f,676,125,710)
+    block(f,710,100,119,50,"Sigmoid score",("mean of 8",),EEG)
+    wire(f,829,125,846)
+    block(f,846,103,89,44,"EEG score",style=EEG)
+    f.text(498,111,"Dropout: training only",13,False,MUTED)
 
-    f.head(577, "C", "Cognitive performance · one fit per classifier", COG)
-    f.box(15, 587, 421, 85, "Original SAAT outcomes and hit reaction times",
-          ("Empirical Bayesian shrinkage → five impulsivity features.",
-           "Fitted clipping, age normalization and scaling for SAAT.",
-           "Use each member’s fitted transforms."), COG)
-    f.box(461, 587, 244, 85, "Original NIH measures",
-          ("Flanker and Card Sort scores;", "fitted clipping and scaling;", "not browser-task estimates."), COG)
-    f.path("M225 672 V680 H177 V687")
-    f.path("M225 680 H537 V687")
-    f.path("M583 672 V687")
-    f.box(15, 687, 327, 56, "Five-input balanced logistic regression", ("SAAT features only → mean of 8 scores",), COG)
-    f.box(360, 687, 345, 56, "Regularized discriminant analysis", ("7 inputs: 5 SAAT + 2 NIH → mean of 8 scores",), COG)
-    f.path("M178 743 V753 H360 V762")
-    f.path("M532 743 V753 H360", arrow=False)
-    f.box(15, 762, 690, 30, "Average the two classifier means → one cognitive modality score", scheme=COG)
+    # MRI lane with separate metadata inputs to the two classifiers.
+    f.rect(12,210,934,166,"#FCFDFF",MRI[1])
+    block(f,20,231,153,63,"T1-weighted MRI",("DeepMRIPrep",),MRI)
+    wire(f,173,262,186)
+    block(f,186,225,190,75,"Modulated gray matter",("Normalize · smooth 8 mm","113 × 137 × 113 grid"),MRI)
+    wire(f,376,262,389)
+    block(f,389,222,230,82,"Stride 2 → 224,181 voxels",("Fit mask, adjust, select 256","Scale · clip ±6 · weight ×0.35"),MRI)
+    wire(f,619,262,631)
+    block(f,631,229,100,65,"Joint LR",("262 inputs",),MRI)
+    block(f,20,314,153,48,"6 covariates",("Fitted scaling",),MRI)
+    f.path("M173 338 H625 V281 H631")
+    f.path("M625 338 H631")
+    f.path("M478 338 V304",dashed=True)
+    f.text(490,327,"Nuisance",13,False,MUTED)
+    block(f,631,312,100,53,"Meta. LR",("6 inputs",),MRI)
+    f.path("M731 262 H750 V282 H755")
+    f.path("M731 338 H750 V316 H755")
+    f.text(760,251,"25%",13,True,MRI[1],"middle")
+    f.text(760,357,"75%",13,True,MRI[1],"middle")
+    block(f,755,270,74,62,"Blend",("mean of 8",),MRI)
+    wire(f,829,301,846)
+    block(f,846,279,89,44,"MRI score",style=MRI)
 
-    f.head(821, "D", "Score-level fusion, calibration and classification")
-    f.box(15, 832, 690, 73, "EEG (A) + MRI (B) + cognition (C) → learned shrinkage-weighted late fusion",
-          ("Clip scores pᵢ to [10⁻⁵, 1 − 10⁻⁵]; fuse Σwᵢpᵢ, with Σwᵢ = 1 and wᵢ ≥ 0.05.",
-           "Frozen head standardization → frozen calibrator normalization → positive-slope sigmoid."))
-    f.path("M360 905 V913")
-    f.box(15, 913, 690, 33, "Cutoff 0.8233600276082677 → ADHD-associated or NoDX-associated classification")
-    f.label(15, 967, "At an exact tie, classify ADHD if the head-standardized score is ≥ −0.5979124618052899.")
+    # Cognitive lane with the two scores ensembled independently before pooling.
+    f.rect(12,385,934,150,"#FDFCFF",COG[1])
+    block(f,20,401,153,58,"Original ACE_SAAT",("Outcomes + hit RT",),COG)
+    wire(f,173,430,186)
+    block(f,186,395,224,70,"5 impulsivity features",("Empirical Bayes shrinkage","Fitted age norm. + scaling"),COG)
+    block(f,20,479,153,47,"NIH Toolbox",("Flanker + Card Sort",),COG)
+    wire(f,173,502,186)
+    block(f,186,479,224,47,"2 original scores",("Fitted clipping + scaling",),COG)
+    wire(f,410,430,455)
+    f.path("M426 430 V485 H455")
+    f.path("M410 502 H455")
+    block(f,455,401,161,58,"Regularized LR",("5 SAAT inputs",),COG)
+    block(f,455,473,161,52,"Regularized DA",("5 SAAT + 2 NIH inputs",),COG)
+    wire(f,616,430,632)
+    wire(f,616,499,632)
+    block(f,632,411,98,38,"Mean of 8",style=COG)
+    block(f,632,480,98,38,"Mean of 8",style=COG)
+    f.path("M730 430 H747 V447 H757")
+    f.path("M730 499 H747 V476 H757")
+    block(f,757,436,72,54,"Mean",("of two",),COG)
+    wire(f,829,462,846)
+    block(f,846,440,89,44,"Cog. score",style=COG)
+
+    # The rail transports the scores without aggregating them.
+    f.path("M935 125 H969 V554 H89 V574")
+    f.path("M935 301 H969",arrow=False)
+    f.path("M935 462 H969",arrow=False)
+    for y in (301,462):
+        f.parts.append(f'<circle cx="969" cy="{y}" r="2.4" fill="{EDGE}"/>')
+    f.text(115,568,"COMMON FUSION AND DECISION",13,True,MUTED)
+    f.text(795,549,"Three modality scores",13,False,MUTED)
+    block(f,20,574,142,57,"Clip 3 scores",("[10⁻⁵, 1 − 10⁻⁵]",))
+    wire(f,162,602,178)
+    block(f,178,574,235,57,"Shrinkage-weighted fusion",("Σwᵢpᵢ; Σwᵢ = 1; wᵢ ≥ 0.05",))
+    wire(f,413,602,429)
+    block(f,429,574,140,57,"Standardize",("Fusion head",))
+    wire(f,569,602,585)
+    block(f,585,574,165,57,"Frozen calibrator",("Normalize → sigmoid",))
+    wire(f,750,602,766)
+    block(f,766,574,169,57,"Frozen decision rule",("ADHD or NoDX",))
+    f.text(20,658,"Metadata: age, age², sex, two acquisition indicators, log intracranial volume; fitted scaling is branch-specific.",13.5,False,MUTED)
+    f.text(20,678,"SAAT: sensitivity (d′), criterion, mean log RT, log SD of log RT, slow-response fraction. LR: logistic regression; DA: discriminant analysis.",13.5,False,MUTED)
+    f.text(20,698,"All fitted transforms use training data. Layer dots are schematic; labels show the actual dimensions.",13.5,False,MUTED)
     f.save()
 
 
 def system():
-    f = Figure("system-architecture", 720, 730, "AttenDx deployment boundaries and paths for application services, persistence, scientific inference, reports, and external integrations.")
-    f.band(14, 14, 524, 153, "Vercel deployment")
-    f.band(14, 184, 524, 508, "Private Hugging Face Space")
-    f.text(554, 202, "Managed services", 15, True, MUTED)
-    f.box(30, 42, 492, 48, "Presentation · React application built with Vite",
-          ("Assessment pages, report views, settings and the Amoeba panel",))
-    f.path("M276 90 V105")
-    f.box(30, 105, 492, 48, "Gateway · Node.js API functions",
-          ("Forward authenticated application requests to the private Space.",))
-    f.path("M276 153 V213")
-    f.box(30, 213, 492, 69, "Application · FastAPI",
-          ("Authenticate, validate, authorize, record consent and orchestrate jobs.",
-           "Route saved report reads, standalone assessments and general chat."))
-    f.path("M176 282 V322")
-    f.path("M441 282 V322")
-    f.box(30, 322, 292, 92, "Scientific processing",
-          ("Report worker: EEG on CPU,", "DeepMRIPrep on ZeroGPU,", "and cognitive feature engineering."), MRI)
-    f.box(360, 322, 162, 92, "General chat",
-          ("General assistance;", "private reports stay", "inside AttenDx."), COG)
-    f.path("M522 366 H554", start=True)
-    f.box(554, 341, 151, 51, "Groq API", ("General chat only",), COG)
-    f.path("M176 414 V432")
-    f.box(30, 432, 292, 69, "Inference · frozen AMFN",
-          ("Classifiers → ensemble means → fusion;", "calibrate and apply frozen decision rule."), MRI)
-    f.path("M176 501 V519")
-    f.box(30, 519, 292, 88, "Reporting",
-          ("Construct report, visuals and PDF;", "serve saved views and PDFs;", "answer saved-report questions locally."), EEG)
-    f.path("M45 282 V303 H23 V561 H30", start=True)
-    f.box(360, 519, 162, 88, "Email worker",
-          ("Reads mail jobs;", "updates status; runs", "separate from science."), TEST)
-    f.path("M522 565 H554")
-    f.box(554, 539, 151, 52, "Gmail API", ("Authorized delivery",), TEST)
-    f.box(554, 226, 151, 68, "Turso",
-          ("Users, jobs, reports,", "and delivery state"))
-    f.path("M522 248 H554", start=True)
-    f.path("M343 310 H546 V275 H554", arrow=False, dashed=True)
-    f.path("M323 339 H343 V310", arrow=False, dashed=True)
-    f.path("M322 534 H343 V339", arrow=False, dashed=True)
-    f.path("M441 519 V506 H343", arrow=False, dashed=True)
-    f.parts.append('<path d="M441 304V316" stroke="#fff" stroke-width="5" fill="none"/>')
-    f.path("M441 303 V317", arrow=False)
-    f.box(30, 633, 492, 46, "Persistence · private artifact storage",
-          ("Uploads, generated signal and image artifacts",))
-    f.path("M322 398 H333 V620 H323 V633", start=True)
-    f.path("M176 633 V607")
-    f.label(183, 624, "Read")
-    f.path("M89 282 V292 H18 V651 H30")
-    f.label(15, 716, "Dashed links: bidirectional database I/O. Double arrows: request/reply or read/write.")
+    f=Figure("system-architecture",1000,652,"The browser, Vercel gateway, private Hugging Face application, separate science and reporting paths, persistence, and managed email and chatbot services.")
+    f.text(18,27,"AttenDx — Layered System Architecture",23,True)
+
+    # Browser and Vercel are separate execution / hosting boundaries.
+    f.band(18,48,470,102,"Browser · presentation")
+    block(f,28,76,450,61,"React frontend · Vite build",
+          ("Sign-in, consent, assessments, EEG/MRI uploads","Cognitive tasks, reports, Analysis History, Amoeba"))
+    f.band(514,48,468,102,"Vercel")
+    block(f,524,76,448,61,"Static hosting + Node.js serverless API",
+          ("HTTPS · authorized application requests","Server-side gateway to the private Space"))
+    f.path("M478 106 H524",start=True)
+
+    f.band(18,162,754,421,"Private Hugging Face Space")
+    f.text(802,180,"Managed services",15,True,MUTED)
+    block(f,30,198,728,53,"FastAPI · application",
+          ("Authenticate and authorize · consent · check inputs · manage uploads, jobs and report access",))
+    f.path("M657 137 V198",start=True)
+
+    block(f,30,286,226,90,"Scientific report worker",
+          ("EEG preprocessing on CPU","DeepMRIPrep on ZeroGPU","Behavioral feature engineering"),MRI)
+    block(f,30,396,226,56,"Frozen AMFN inference",
+          ("Classify inputs · see Figure 1",),MRI)
+    block(f,30,470,226,76,"Participant reporting",
+          ("EEG/MRI visuals · cognition","Contributions · PDF generation"),EEG)
+    f.path("M143 376 V396")
+    f.path("M143 452 V470")
+    f.path("M143 251 V286")
+    f.text(154,264,"New job",13,False,MUTED)
+
+    block(f,278,286,218,90,"Saved-report access",
+          ("Existing measures and PDF","Local Amoeba explanations","No new inference"),EEG)
+    f.path("M385 251 V286",start=True)
+
+    block(f,526,286,232,76,"Amoeba general chat",
+          ("Separate assistant route","No saved-report measurements"),COG)
+    f.path("M644 251 V286",start=True)
+    block(f,802,296,180,53,"Groq API",("General chat only",),COG)
+    f.path("M758 323 H802",start=True)
+
+    block(f,526,470,232,76,"Independent email worker",
+          ("Reads delivery queue","Independent of science"),TEST)
+    block(f,802,481,180,54,"Gmail API",("Authorized delivery",),TEST)
+    f.path("M758 509 H802")
+
+    block(f,802,198,180,70,"Turso database",
+          ("Accounts and consent", "Reports and job state",))
+    f.path("M758 225 H802",start=True)
+
+    block(f,278,470,218,76,"Private file storage",
+          ("Recordings, visual/PDF data","Frozen model artifact"),NEUTRAL)
+    f.path("M387 470 V376")
+    f.text(398,432,"Read files",13,False,MUTED)
+    f.path("M256 509 H278",start=True)
+    f.path("M302 470 V423 H256")
+    f.path("M256 351 H267 V492 H278",start=True)
+    f.text(308,453,"Load model",13,False,MUTED)
+    f.path("M504 251 V456 H481 V470")
+    f.text(469,445,"Upload",13,False,MUTED)
+
+    # Worker database traffic joins an explicitly bidirectional shared bus.
+    f.path("M892 268 V272 H781 V567 H166 V546",arrow=False,dashed=True)
+    f.path("M781 531 H758",arrow=False,dashed=True)
+    f.path("M526 532 H510 V272 H142 V286",arrow=False,dashed=True)
+    f.path("M510 272 H781",arrow=False,dashed=True)
+    f.path("M459 286 V272",arrow=False,dashed=True)
+    f.parts.append('<path d="M143 266V280 M385 266V280 M504 266V280 M644 266V280" stroke="#fff" stroke-width="5" fill="none"/>')
+    f.path("M143 264 V282 M385 264 V282 M504 264 V282 M644 264 V282",arrow=False)
+
+    f.text(18,608,"Solid: requests or artifact access (follow arrowheads). Dashed: shared database reads/writes.",14,False,MUTED)
+    f.text(18,633,"The app queues science only for new jobs. Saved reports and local explanations read existing records and artifacts.",14,False,MUTED)
     f.save()
 
 
-if __name__ == "__main__":
+if __name__=="__main__":
     research()
     architecture()
     system()
+

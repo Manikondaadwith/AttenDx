@@ -127,8 +127,6 @@ export function useAmoebaWindow(sessionKey, visible) {
   const pointerHandlers = { onPointerMove: move, onPointerUp: end, onPointerCancel: end, onLostPointerCapture: end };
   return {
     box, compact, launcherBox: amoebaLauncher(viewport), interacting: Boolean(preview), scroll, saveScroll,
-    privacySeen: preferences.privacySeen,
-    dismissPrivacy: () => setPreferences(current => ({ ...current, privacySeen: true })),
     drag: { ...pointerHandlers, onPointerDown: event => begin(event), onKeyDown: moveWithKeys },
     resize: { ...pointerHandlers, onPointerDown: event => begin(event, true), onKeyDown: resizeWithKeys },
   };
