@@ -16,3 +16,9 @@ The private Space manifest still has old SHA-256 values for the checked-in overr
 2. Compare live files with the intended Amoeba changes; preserve cloud-only adapters. Build a new minimal patch and manifest from the verified Space parent. Validate hashes without writing to the remote host.
 3. Run relevant regression tests and the frontend build. Confirm model contract and available pre/post artifact checksums; do not run expensive new assessments just to check a release.
 4. Apply only the affected services, verify the intended revisions explicitly, check health and authorized existing report access without sending mail or changing records, and record rollback instructions.
+
+## Vercel verification after access was connected
+
+Vercel resolved the production alias to READY deployment `dpl_9aw3herDfAvHfTA23tHGeYtAP9rB`, built from GitHub `main` commit `71d8dc5697eacde34a2d2512cf82cfc87fa4eb2d`. An uncached production probe returned HTTP 200 for both health routes. The gateway and Turso reported PASS, and uploads and the report worker were reported enabled. This verifies connectivity, not an authenticated report walkthrough or private Space source parity.
+
+The prior Vercel deployment ID listed above resolves to a READY production deployment for the same project. Its rollback eligibility could not be verified with the current access. The private Space revision and Google Cloud OAuth status remain unverified. No manual deployment or rollback was performed.
