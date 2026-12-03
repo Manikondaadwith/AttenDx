@@ -1,0 +1,21 @@
+digraph AttenDxResearch {
+ graph [rankdir=TB, bgcolor="white", pad=.14, nodesep=.24, ranksep=.36];
+ node [shape=box, style=filled, fillcolor="#eff5f7", color="#52707d", fontname="DejaVu Sans", fontsize=11, margin=".13,.09"];
+ edge [color="#526575", arrowsize=.65, fontname="DejaVu Sans", fontsize=9];
+ hbn [label="Healthy Brain Network\nMatch EEG, T1 MRI and cognition"];
+ eligible [label="Eligibility and EEG QC\n390 matched participants"];
+ dev [label="Development · n = 310\n266 ADHD / 44 NoDX", fillcolor="#e1edee"];
+ hist [label="Historical evaluation · n = 80\n69 ADHD / 11 NoDX", fillcolor="#f8efe0"];
+ prep [label="Original-source features\nEEG V8.0 · DeepMRIPrep\nSAAT and NIH7"];
+ fit [label="Fit transforms and four branches\nRepeated, stratified fitting"];
+ cross [label="Cross-fitted ensemble scores\nFit fusion, calibration and cutoff"];
+ oof [label="Outer held-out results\nTwo repeats × three folds",fillcolor="#f0f4f6"];
+ frozen [label="Freeze eight-member Model 3\nTransforms, weights, cutoff",fillcolor="#e1edee"];
+ test [label="Retrospective evaluation\nApply frozen ensemble\nNot external validation",fillcolor="#f8efe0"];
+ deploy [label="Use frozen model\nin AttenDx"];
+ hbn->eligible; eligible->dev; eligible->hist;
+ {rank=same; dev; hist;}
+ dev->prep; prep->fit; fit->cross; cross->oof; cross->frozen [label="all-development fit"];
+ frozen->test; hist->test [style=dashed,minlen=3];
+ frozen->deploy; {rank=same; test; deploy;}
+}

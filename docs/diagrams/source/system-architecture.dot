@@ -1,0 +1,30 @@
+digraph AttenDxSystem {
+ graph [rankdir=TB, bgcolor="white", pad=.14, nodesep=.28, ranksep=.40, splines=polyline];
+ node [shape=box, style=filled, fillcolor="#eef4f6", color="#52707d", fontname="DejaVu Sans", fontsize=11, margin=".13,.08"];
+ edge [color="#526575", arrowsize=.59, fontname="DejaVu Sans", fontsize=9];
+ subgraph cluster_vercel {
+  label="Vercel · presentation and gateway"; color="#a9bcc4"; fontname="DejaVu Sans";
+  web [label="React / Vite browser UI\nIntake, assessments, reports and Amoeba"];
+  gateway [label="Node.js serverless API gateway"];
+  web->gateway [label="HTTPS / authenticated requests"];
+ }
+ subgraph cluster_space {
+  label="Private Hugging Face Space"; color="#a9bcc4"; fontname="DejaVu Sans";
+  api [label="FastAPI\nAuth, consent, owned job orchestration"];
+  worker [label="Scientific worker\nEEG V8.0 · behavioral transforms\nT1 DeepMRIPrep via ZeroGPU dispatch"];
+  model [label="Frozen AMFN Model 3\nFeature validation and scientific inference",fillcolor="#dcebed"];
+  reports [label="Saved results, report views and PDFs\nLocal Amoeba report explanations"];
+  mailer [label="Report email dispatcher"];
+  chat [label="Amoeba general chat"];
+  api->worker [label="approved jobs"]; worker->model; model->reports;
+  reports->mailer [label="authorized notification"]; api->chat;
+ }
+ db [label="Turso\nAccounts and reports",fillcolor="#f8efe0"];
+ storage [label="Private storage\nRecordings and artifacts",fillcolor="#f8efe0"];
+ gmail [label="Gmail API",fillcolor="#f8efe0"];
+ groq [label="Groq API\nGeneral chat only",fillcolor="#f8efe0"];
+ gateway->api [label="authenticated upstream gateway"];
+ api->db [dir=both]; worker->storage [dir=both];
+ mailer->gmail; chat->groq [dir=both,label="no saved-report data"];
+
+}
