@@ -29,6 +29,7 @@ export function reportLinkKey(kind) {
 
 export function reportPdfPath(kind, id, attemptId) {
   if (!validId.test(id || "")) throw new Error("This report link is invalid.");
+  if (kind === "associated-cognitive" && !attemptId) return `/api/reports/${encodeURIComponent(id)}/cognitive-pdf`;
   if (kind === "multimodal") return `/api/reports/${encodeURIComponent(id)}/pdf`;
   if (kind === "cognitive" && (!attemptId || validId.test(attemptId))) return `/api/assessment-sessions/${encodeURIComponent(id)}/cognitive-pdf${attemptId ? `?attempt=${encodeURIComponent(attemptId)}` : ""}`;
   throw new Error("This report link is invalid.");
@@ -61,5 +62,5 @@ export async function getLinkedReportPdf(kind, id, signal, attemptId) {
 }
 
 export function reportPdfName(kind, id) {
-  return `AttenDx-${id}${kind === "cognitive" ? "-cognitive" : ""}.pdf`;
+  return `AttenDx-${id}${["cognitive", "associated-cognitive"].includes(kind) ? "-cognitive" : ""}.pdf`;
 }

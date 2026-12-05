@@ -73,3 +73,22 @@ test("PDF retrieval requires sign-in, refuses non-PDF and discards account-switc
   }
 });
 const StorageStub = { getItem() { return null; } };
+
+test("associated cognitive documents always use immutable report IDs and accept no alternate attempt", () => {
+  const path = "/api/reports/report-123/cognitive-pdf";
+  assert.equal(reportPdfPath("associated-cognitive", "report-123"), path);
+  assert.throws(() => reportPdfPath("associated-cognitive", "report-123", "unrelated-attempt"));
+  assert.equal(classify("GET", path)?.kind, "pdf");
+  assert.equal(classify("GET", path + "?preview=true")?.kind, "pdf");
+  assert.equal(classify("GET", path + "?attempt=unrelated-attempt"), null);
+  assert.equal(classify("POST", path), null);
+});
+
+test("analysis start forwards at most one tightly scoped expected source", () => {
+  const base = "/api/analysis-sessions/ADX-123";
+  assert.ok(classify("POST", base));
+  assert.ok(classify("POST", base + "?expected_source=src_012abc"));
+  for (const query of ["expected_source=", "expected_source=bad/source", "expected_source=x&expected_source=y", "attempt=other"]) {
+    assert.equal(classify("POST", base + "?" + query), null);
+  }
+});

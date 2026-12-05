@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import Response
 from report_pdf import render_pdf
-from pdf_delivery import pdf_headers, saved_cognitive_pdf, saved_report_pdf
+from pdf_delivery import associated_cognitive_document, cognitive_document_states, combined_pdf_projection, pdf_headers, saved_cognitive_pdf, saved_report_pdf
 from pydantic import BaseModel, Field
 
 from auth import db, user_from_token
@@ -61,13 +61,13 @@ def session_summary(conn, session_id: str, user_id: str, *, attempt=None):
         raise HTTPException(status_code=404, detail="Assessment session was not found.")
     assets = conn.execute("SELECT asset_id,modality,original_filename,size_bytes,uploaded_at,upload_status,validation_status,processing_status,validation_details_json FROM uploaded_assets WHERE session_id=? AND owner_user_id=? ORDER BY uploaded_at", (session_id, user_id)).fetchall()
     if attempt is None:
-        behavior = conn.execute("SELECT status,task_version,completed_at,payload_json FROM behavioral_sessions WHERE assessment_session_id=? AND owner_user_id=? ORDER BY (status='completed') DESC,created_at DESC,rowid DESC LIMIT 1", (session_id, user_id)).fetchone()
+        behavior = conn.execute("SELECT session_id AS attempt_id,status,task_version,completed_at,payload_json FROM behavioral_sessions WHERE assessment_session_id=? AND owner_user_id=? AND participant_id=? ORDER BY (status='completed') DESC,created_at DESC,rowid DESC LIMIT 1", (session_id, user_id, session["participant_id"])).fetchone()
     else:
         from cognitive_reuse import ATTEMPT
         if (not ATTEMPT.fullmatch(attempt) or session["analysis_type"] != "cognitive"
                 or session["status"] == "cancelled" or session["consent_status"] != "acknowledged"):
             raise HTTPException(404, "Cognitive report was not found.")
-        behavior = conn.execute("""SELECT status,task_version,completed_at,payload_json FROM behavioral_sessions
+        behavior = conn.execute("""SELECT session_id AS attempt_id,status,task_version,completed_at,payload_json FROM behavioral_sessions
             WHERE session_id=? AND assessment_session_id=? AND owner_user_id=? AND participant_id=?
             AND status='completed' AND completed_at IS NOT NULL""",
             (attempt, session_id, user_id, session["participant_id"])).fetchone()
@@ -84,6 +84,7 @@ def serialize_session(session, assets, behavior, job):
         feature_data = data.get("features") or {}
         task_summaries = data.get("task_summaries") or {}
         behavioral_data = {
+            "attempt_id": behavior["attempt_id"] if "attempt_id" in behavior.keys() else None,
             "status": behavior["status"], "report_available": behavior["status"] == "completed" and bool(behavior["completed_at"]) and session["consent_status"] == "acknowledged" and complete_tasks(data, behavior["task_version"]), "task_version": behavior["task_version"], "completed_at": behavior["completed_at"],
             "focus": task_summaries.get("flanker"), "rule_shift": task_summaries.get("card_sort"),
             "events": data.get("events", []), "features": feature_data,
@@ -238,11 +239,13 @@ def session_summaries(conn, owner):
         assets_by_session.setdefault(asset["session_id"], []).append(asset)
 
     behavior_by_session = {row["assessment_session_id"]: row for row in conn.execute("""
-        SELECT assessment_session_id,status,task_version,completed_at,payload_json FROM (
-            SELECT assessment_session_id,status,task_version,completed_at,payload_json,
-                ROW_NUMBER() OVER (PARTITION BY assessment_session_id
-                    ORDER BY (status='completed') DESC,created_at DESC,rowid DESC) AS position
-            FROM behavioral_sessions WHERE owner_user_id=? AND assessment_session_id IS NOT NULL
+        SELECT assessment_session_id,attempt_id,status,task_version,completed_at,payload_json FROM (
+            SELECT b.assessment_session_id,b.session_id AS attempt_id,b.status,b.task_version,b.completed_at,b.payload_json,
+                ROW_NUMBER() OVER (PARTITION BY b.assessment_session_id
+                    ORDER BY (b.status='completed') DESC,b.created_at DESC,b.rowid DESC) AS position
+            FROM behavioral_sessions b JOIN assessment_sessions s ON s.session_id=b.assessment_session_id
+              AND s.owner_user_id=b.owner_user_id AND s.participant_id=b.participant_id
+            WHERE b.owner_user_id=?
         ) AS ranked WHERE position=1
         """, (owner,)).fetchall()}
 
@@ -340,17 +343,45 @@ def get_analysis_readiness(session_id: str, authorization: str | None = Header(d
         conn.close()
 
 
+def cognitive_pdf_fields(state):
+    return {"cognitive_pdf_available": state != "unavailable", "cognitive_pdf_status": state}
+
+
+@router.get("/api/reports/{report_id}/cognitive-pdf")
+def download_report_cognitive_pdf(report_id: str, authorization: str | None = Header(default=None),
+                                  preview: bool = False):
+    owner = current_user(authorization)["user_id"]
+    conn = db()
+    try:
+        try:
+            state, pdf = associated_cognitive_document(conn, report_id, owner, prepare=True)
+        except Exception:
+            # A rendering/storage failure does not change the scientific report.
+            raise HTTPException(503, "The cognitive PDF is temporarily unavailable. Retry the download.") from None
+        if state == "unavailable" or pdf is None:
+            raise HTTPException(404, "The original cognitive document for this report is unavailable.")
+        return Response(pdf, media_type="application/pdf",
+                        headers=pdf_headers("AttenDx-cognitive-report.pdf", preview))
+    finally:
+        conn.close()
+
+
 @router.get("/api/reports")
 def list_classification_reports(authorization: str | None = Header(default=None)):
     user = current_user(authorization)
     conn = db()
     try:
-        rows = conn.execute("""SELECT r.report_id,r.run_id,r.participant_id,r.session_id,r.model_version,r.created_at,j.email_status
+        cached = combined_pdf_projection(conn)
+        rows = conn.execute(f"""SELECT r.report_id,r.run_id,r.participant_id,r.session_id,r.model_version,r.created_at,j.email_status,
+              {cached} AS combined_pdf_cached
             FROM classification_reports r
             LEFT JOIN report_jobs j ON j.report_id=r.report_id
             JOIN analysis_runs a ON a.run_id=r.run_id AND a.status='completed'
             WHERE r.owner_user_id=? ORDER BY r.created_at DESC""", (user["user_id"],)).fetchall()
-        return [{"id": row["report_id"], "report_id": row["report_id"], "run_id": row["run_id"], "participant_id": row["participant_id"], "assessment_id": row["session_id"], "model_version": row["model_version"], "created_at": row["created_at"], "status": "completed", "analysis_report": True, "pdf_available": True, "email_status": row["email_status"]} for row in rows]
+        states = cognitive_document_states(conn, user["user_id"])
+        return [{"id": row["report_id"], "report_id": row["report_id"], "run_id": row["run_id"], "participant_id": row["participant_id"], "assessment_id": row["session_id"], "model_version": row["model_version"], "created_at": row["created_at"], "status": "completed", "analysis_report": True, "pdf_available": True, "email_status": row["email_status"],
+                 "combined_pdf_status": "ready" if row["combined_pdf_cached"] else "preparable",
+                 **cognitive_pdf_fields(states.get(row["report_id"], "unavailable"))} for row in rows]
     finally:
         conn.close()
 
@@ -440,7 +471,10 @@ def download_report_pdf(report_id: str, authorization: str | None = Header(defau
     owner = current_user(authorization)["user_id"]
     conn = db()
     try:
-        pdf = saved_report_pdf(conn, report_id, owner, render_pdf)
+        try:
+            pdf = saved_report_pdf(conn, report_id, owner, render_pdf)
+        except Exception:
+            raise HTTPException(503, "The multimodal PDF is temporarily unavailable. Retry the download.") from None
         if pdf is None:
             raise HTTPException(404, "Report not found.")
         return Response(pdf, media_type="application/pdf",
@@ -454,23 +488,35 @@ def get_classification_report(report_id: str, authorization: str | None = Header
     user = current_user(authorization)
     conn = db()
     try:
-        row = conn.execute("""SELECT r.report_id,r.run_id,r.owner_user_id,r.participant_id,r.session_id,r.model_version,r.created_at,r.report_json,j.job_id,j.email_status
+        cached = combined_pdf_projection(conn)
+        row = conn.execute(f"""SELECT r.report_id,r.run_id,r.owner_user_id,r.participant_id,r.session_id,r.model_version,r.created_at,r.report_json,j.job_id,j.email_status,
+                {cached} AS combined_pdf_cached
             FROM classification_reports r LEFT JOIN report_jobs j ON j.report_id=r.report_id JOIN analysis_runs a ON a.run_id=r.run_id
             WHERE r.report_id=? AND r.owner_user_id=? AND a.status='completed'""", (report_id, user["user_id"])).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Analysis report was not found.")
         report = enrich_original_nih_display(conn, row, report_id, json.loads(row["report_json"]))
         report.pop("_visuals", None)
-        return {"id": row["report_id"], "report_id": row["report_id"], "run_id": row["run_id"], "participant_id": row["participant_id"], "assessment_id": row["session_id"], "model_version": row["model_version"], "created_at": row["created_at"], "status": "completed", "analysis_report": True, "report": report, "job_id": row["job_id"], "email_status": row["email_status"]}
+        return {"id": row["report_id"], "report_id": row["report_id"], "run_id": row["run_id"], "participant_id": row["participant_id"], "assessment_id": row["session_id"], "model_version": row["model_version"], "created_at": row["created_at"], "status": "completed", "analysis_report": True, "report": report, "job_id": row["job_id"], "email_status": row["email_status"],
+                "combined_pdf_status": "ready" if row["combined_pdf_cached"] else "preparable",
+                **cognitive_pdf_fields(cognitive_document_states(conn, user["user_id"], report_id).get(report_id, "unavailable"))}
     finally:
         conn.close()
 
 
 @router.post("/api/analysis-sessions/{session_id}", status_code=202)
-def run_multimodal_analysis(session_id: str, authorization: str | None = Header(default=None)):
+def run_multimodal_analysis(session_id: str, authorization: str | None = Header(default=None),
+                            expected_source: str | None = None):
     from model3_intake import submit_scientific_job
 
-    return submit_scientific_job(session_id, current_user(authorization)["user_id"])
+    if expected_source is not None:
+        from cognitive_reuse import ATTEMPT
+        if not ATTEMPT.fullmatch(expected_source.removeprefix("browser-proxy-")):
+            raise HTTPException(422, "Invalid cognitive source reference.")
+    owner = current_user(authorization)["user_id"]
+    if expected_source is None:
+        return submit_scientific_job(session_id, owner)
+    return submit_scientific_job(session_id, owner, expected_source=expected_source)
 
 
 @router.post("/api/preview-sessions/{session_id}", status_code=202)

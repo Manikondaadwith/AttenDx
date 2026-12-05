@@ -268,6 +268,25 @@ def report_mail_pdf(conn, report_id, owner):
     return pdf
 
 
+def prepare_completed_documents(report_id, owner):
+    """Best-effort first preparation; a PDF failure never fails the model job."""
+    from pdf_delivery import associated_cognitive_document, saved_report_pdf
+
+    def multimodal(conn):
+        return saved_report_pdf(conn, report_id, owner, render_pdf)
+
+    def cognitive(conn):
+        return associated_cognitive_document(conn, report_id, owner, prepare=True)
+
+    for document in (multimodal, cognitive):
+        try:
+            with closing(db()) as conn:
+                document(conn)
+        except Exception as exc:
+            # The authorized download can retry independently of the queue.
+            log.warning("Completed report document preparation deferred (%s)", type(exc).__name__)
+
+
 def run_next():
     from model3_intake import MODEL_VERSION
     from scientific_worker import ScientificFailure, ScientificInterrupted, run_scientific
@@ -356,6 +375,7 @@ def run_next():
                              (int(time.time()), job["session_id"], job["owner_user_id"]))
         if claimed and is_model:
             log.info("Saved research result for analysis %s at %s", job["session_id"], completed_at)
+            prepare_completed_documents(report_id, job["owner_user_id"])
     except ScientificInterrupted:
         with closing(db()) as conn, conn:
             conn.execute("""UPDATE report_jobs SET status='queued',phase='queued',lease_until=0

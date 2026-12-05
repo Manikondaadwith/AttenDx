@@ -21,14 +21,13 @@ def retire_expired_delivery(conn, kind, now):
 
 
 def report_notification(base, address, report_id, *, cognitive=False, pdf=None, message_id=None, attempt_id=None):
-    """Build two app links; a signed-in owner still has to authorize each route."""
+    """Build one owner-gated report link and attach the canonical PDF when allowed."""
     if not base:
         raise ValueError("A trusted HTTPS report URL is required.")
     query = {"cognitive-report" if cognitive else "analysis-report": report_id}
     if cognitive and attempt_id is not None:
         query["attempt"] = attempt_id
     view = f"{base}/?{urlencode(query)}"
-    download = f"{base}/?{urlencode({**query, 'download': 'pdf'})}"
     report_type = "cognitive" if cognitive else "multimodal"
     title = "Your AttenDx cognitive report is ready" if cognitive else "Your AttenDx report is ready"
     message = EmailMessage()
@@ -36,10 +35,10 @@ def report_notification(base, address, report_id, *, cognitive=False, pdf=None, 
     message["Subject"] = title
     message["Message-ID"] = f"<{message_id or report_id}@attendx.local>"
     intro = f"Your {report_type} assessment report is ready."
-    access = "Sign in to AttenDx to open the report or download the PDF."
+    access = "Sign in to AttenDx to view your report."
     attachment = " A copy of the PDF is attached." if pdf is not None else ""
     message.set_content(
-        f"{intro} {access}{attachment}\n\nView Report: {view}\nDownload PDF: {download}\n\n"
+        f"{intro} {access}{attachment}\n\nView Report: {view}\n\n"
         "AttenDx · Research use only"
     )
     def action(url, label):
@@ -48,7 +47,7 @@ def report_notification(base, address, report_id, *, cognitive=False, pdf=None, 
                 f'color:#883e20;text-decoration:none;font-weight:bold">{label}</a>')
     add_branded_body(
         message, title,
-        f"<p>{intro}</p><p>{action(view, 'View Report')}{action(download, 'Download PDF')}</p>"
+        f"<p>{intro}</p><p>{action(view, 'View Report')}</p>"
         f"<p>{access}{attachment}</p><p>AttenDx · Research use only</p>",
     )
     if pdf is not None:

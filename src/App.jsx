@@ -306,7 +306,7 @@ function SignedIn({account, onSignOut, onSessionExpired}) {
   function pageIntent(next){prefetchWorkspacePage(next);if(next==="Multimodal analysis")prefetchMultimodal(resumableSession?.session_id);}
   const activeJob=multimodalJobs.jobs[id]||active?.analysis_job;
   const amoebaStage=page==="Analysis"?"report_ready":page==="Multimodal analysis"?(activeJob?.status==="running"?"processing":activeJob?.status==="completed"?"report_ready":activeJob?.status==="queued"?"queued":liveView?.id===id?liveView.stage:null):null;
-  const openCognitive=analysisId=>navigate("Cognitive report",analysisId);
+  const openCognitive=(analysisId, cognitiveAttempt=null)=>navigate("Cognitive report",analysisId,false,cognitiveAttempt);
   const cognitiveSessions=cognitiveHistory(workspace.sessions,workspace.reports);
   const missing=<div className="ad-work-entry"><h2>Analysis unavailable</h2><p>Open an analysis from your workspace.</p><StartButton onClick={()=>navigate("Overview")}>Back to Overview</StartButton></div>;
   function chooseWorkspacePage(next) {
@@ -340,7 +340,7 @@ function SignedIn({account, onSignOut, onSessionExpired}) {
       : <div className="ad-consent-entry"><p className="ad-work-kicker">{id}</p><ConsentForm key={id} analysisType={active.analysis_type} onAccept={saveConsent} onDecline={saveConsent} onCancel={()=>navigate("Overview")} busy={busy}/></div>,
     "Research Brief":<EvidenceBrief embedded onBack={()=>navigate("Overview")}/>,
     "Help & guidance":<Help/>,
-    "Analysis History":<Reports reports={workspace.reports} cognitiveSessions={cognitiveSessions} onOpenCognitive={openCognitive} onOpenReport={openReport} onCognitiveEmailRetried={refreshSession}/>,
+    "Analysis History":<Reports reports={workspace.reports} cognitiveSessions={cognitiveSessions} onOpenCognitive={openCognitive} onOpenReport={openReport} onCognitiveEmailRetried={refreshSession} onSessionExpired={onSessionExpired}/>,
     "Cognitive report":<SavedCognitiveReport key={`${id}:${attemptId}`} sessionId={id} attemptId={attemptId} onSessionExpired={onSessionExpired} onBack={()=>navigate("Analysis History")}/>,
     "Report PDF":<ReportPdfLink key={`${kind}:${id}:${attemptId}`} kind={kind} id={id} attemptId={attemptId} onSessionExpired={onSessionExpired}
       onView={()=>navigate(kind==="multimodal"?"Analysis":"Cognitive report",id,false,attemptId)} onBack={()=>navigate("Analysis History")}/>,

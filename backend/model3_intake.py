@@ -69,7 +69,8 @@ def available_sources(conn, session, assets):
                   and json.loads(row["association_json"]).get("operator_reference") != "Authenticated owner attestation"
                   and (row["issuer"] is None or row["source_id"] in eligible_ids)}
     for row in reusable:
-        compatible.setdefault(row["source_id"], {**dict(row), "site_acquisition": row["acquisition"], "association_json": "{}", "selected": 0})
+        signed = compatible.setdefault(row["source_id"], {**dict(row), "site_acquisition": row["acquisition"], "association_json": "{}", "selected": 0})
+        signed.update(source_kind="signed", source_category="verified_import", pdf_status="ready")
     if browser_proxies_enabled():
         selected = {row["source_id"] for row in live if row["selected"]}
         compatible.update((row["source_id"], row) for row in browser_sources(conn, session, details, assets, selected))
@@ -104,19 +105,21 @@ def scientific_inputs(conn, session):
                     "assessment_date": source["assessment_date"]}
         historical = bool(source["issuer"] and behavior.get("score_provenance", {}).get("source_mode")
                           == "historical_hbn_participant_v1")
+        from pdf_delivery import cognitive_document_reference
+        reference = cognitive_document_reference(session, details, source)
         snapshot = {
             "session_id": session["session_id"], "participant_id": session["participant_id"],
             "session_date": session["session_date"], "assets": assets,
             "age": behavior["age"] if historical else details["age"], "sex_male": details["sex_male"],
             "site_acquisition": source["site_acquisition"],
             "behavior_source_id": source["source_id"],
-            "cognitive_pdf_reference": {"kind": "verified_source_pdf", "source_id": source["source_id"]} if source["pdf_sha256"] or source["issued_pdf_sha256"] or source.get("pdf_available") else None,
+            "cognitive_pdf_reference": reference,
             "behavior": behavior, "behavior_evidence": evidence,
         }
     return blockers, sources, source, snapshot
 
 
-def submit_scientific_job(session_id, owner):
+def submit_scientific_job(session_id, owner, expected_source=None):
     from contextlib import closing
     from datetime import datetime, timezone
     from uuid import uuid4
@@ -135,11 +138,21 @@ def submit_scientific_job(session_id, owner):
         existing = conn.execute("""SELECT * FROM report_jobs WHERE session_id=? AND owner_user_id=?
             AND kind='multimodal' AND status IN ('queued','running','completed')""", (session_id, owner)).fetchone()
         if existing:
+            if expected_source is not None and json.loads(existing["inputs_json"]).get("behavior_source_id") != expected_source:
+                raise HTTPException(409, "This analysis already contains a different cognitive source.")
             return public_job(existing, conn)
         ensure_editable(conn, session)
         blockers, _, _, snapshot = scientific_inputs(conn, session)
         if blockers:
             raise HTTPException(409, " ".join(blockers))
+        if expected_source is not None and snapshot.get("behavior_source_id") != expected_source:
+            raise HTTPException(409, "The selected cognitive source changed. Confirm the assessment again.")
+        reference = snapshot.get("cognitive_pdf_reference")
+        if reference and reference.get("kind") == "browser_attempt":
+            from cognitive_reuse import stored_browser_pdf
+            original_pdf = stored_browser_pdf(conn, owner, reference["attempt_id"])
+            if original_pdf is not None:
+                reference["pdf_fingerprint"] = hashlib.sha256(original_pdf).hexdigest()
         encoded = json.dumps(snapshot, sort_keys=True, allow_nan=False)
         fingerprint = hashlib.sha256((MODEL_VERSION + encoded).encode()).hexdigest()
         delivery = conn.execute("SELECT email_delivery FROM multimodal_intake WHERE session_id=?", (session_id,)).fetchone()[0]

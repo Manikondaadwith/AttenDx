@@ -107,6 +107,33 @@ def source_age_matches(claims, source_age, entered_age):
             and entered_age == math.floor(source_age))
 
 
+def prior_source_participant_matches(conn, session, source_id):
+    """A recording match is necessary but does not transfer a known participant binding."""
+    prior = conn.execute("""SELECT s.participant_id,s.consent_status,s.status,m.subject,m.age
+        FROM amfn_behavior_grants g JOIN assessment_sessions s ON s.session_id=g.session_id
+        LEFT JOIN multimodal_intake m ON m.session_id=s.session_id
+        WHERE g.source_id=? AND s.owner_user_id=? AND s.session_id<>? ORDER BY g.rowid""",
+        (source_id, session["owner_user_id"], session["session_id"])).fetchall()
+    if not prior:
+        return True
+    # The original binding controls consent and identity, not cancelled later
+    # draft selections of the same already-authorized immutable source.
+    origin = prior[0]
+    if origin["consent_status"] != "acknowledged" or origin["status"] == "cancelled":
+        return False
+    others = [row for row in prior if row["consent_status"] == "acknowledged" and row["status"] != "cancelled"
+              and row["participant_id"] != session["participant_id"]]
+    if not others:
+        return True
+    # The workspace allocates a fresh alias on every analysis. Only an
+    # authenticated adult taking both assessments themselves can bind those
+    # aliases; the caller still verifies the issuer and both recording hashes.
+    target = conn.execute("SELECT subject,age FROM multimodal_intake WHERE session_id=?",
+                          (session["session_id"],)).fetchone()
+    return bool(target and target["subject"] == "self" and target["age"] >= 18
+                and all(row["subject"] == "self" and row["age"] == target["age"] for row in others))
+
+
 def attach_signed_pdf(conn, session, owner, pdf):
     from multimodal import intake
     from register_model3_behavior import validate_record
@@ -159,6 +186,8 @@ def attach_signed_pdf(conn, session, owner, pdf):
     digest = hashlib.sha256(pdf).hexdigest()
     prior = conn.execute("SELECT source_id FROM amfn_behavior_sources WHERE owner_user_id=? AND issued_pdf_sha256=?", (owner, digest)).fetchone()
     source_id = prior["source_id"] if prior else str(uuid4())
+    if prior and not prior_source_participant_matches(conn, session, source_id):
+        raise HTTPException(422, "This signed source is bound to a different participant.")
     if not prior:
         conn.execute("""INSERT INTO amfn_behavior_sources
             (source_id,owner_user_id,assessment_date,record_json,evidence_json,issued_pdf,issued_pdf_sha256,
@@ -199,6 +228,7 @@ def reusable_sources(conn, session, assets, details):
     eligible = []
     for row in rows:
         if (row["issuer"] not in allowlist
+                or not prior_source_participant_matches(conn, session, row["source_id"])
                 or assets["mri"].get("declared_site_acquisition", row["acquisition"]) != row["acquisition"]):
             continue
         try:
@@ -208,6 +238,10 @@ def reusable_sources(conn, session, assets, details):
         except (HTTPException, ValueError, TypeError, KeyError):
             continue
         if (claims and claims["audience"] == os.getenv("ATTENDX_MODEL3_AUDIENCE")
+                and claims.get("owner_user_id") == session["owner_user_id"]
+                and claims.get("recordings") == binding and claims.get("sex_male") == details["sex_male"]
+                and claims.get("issuer") == row["issuer"]
+                and hashlib.sha256(row["issued_pdf"]).hexdigest() == row["issued_pdf_sha256"]
                 and source_age_matches(claims, json.loads(row["record_json"])["age"], details["age"])
                 and (claims.get("nih_score_kind") != "hbn_r11_original_computed_scores" or os.getenv("ATTENDX_EXPERIMENTAL_SCORE_ADAPTER")=="1")):
             eligible.append(row)

@@ -79,6 +79,17 @@ def start_cloud_queue():
     finally:
         probe_factory.reset(scope)
 
+@outer.on_event('startup')
+def start_operator_mail_diagnostic():
+    if not os.getenv("ATTENDX_GMAIL_PROBE_ARM"):
+        return
+    try:
+        from gmail_probe import start_armed_gmail_probe
+        start_armed_gmail_probe()
+    except Exception:
+        print('ATTENDX_GMAIL_OPERATOR_PROBE {"status":"STARTUP_FAILED"}', flush=True)
+
+
 @outer.on_event('shutdown')
 def stop_cloud_queue():
     stop_worker()
@@ -133,7 +144,6 @@ from full_report_probe import run_full_report_probe
 from storage_probe import run_storage_probe
 from turso_probe import run_turso_probe
 from turso_app_probe import run_turso_app_probe
-from gmail_probe import run_gmail_probe
 from amoeba_probe import run_amoeba_probe
 from worker_dispatch_diagnostics import worker_dispatch_diagnostics
 
@@ -148,7 +158,6 @@ with gr.Blocks() as demo:
     gr.Button("Run persistent storage test").click(run_storage_probe, outputs=gr.JSON(label="Storage test"), concurrency_limit=1, api_name="storage_probe")
     gr.Button("Run Turso database test").click(run_turso_probe, outputs=gr.JSON(label="Turso database test"), concurrency_limit=1, api_name="turso_probe")
     gr.Button("Run Turso application test").click(lambda: run_turso_app_probe(), outputs=gr.JSON(label="Turso application test"), concurrency_limit=1, api_name="turso_application_probe")
-    gr.Button("Run Gmail delivery test").click(run_gmail_probe, outputs=gr.JSON(label="Gmail delivery test"), concurrency_limit=1, api_name=False)
     gr.Button("Run AMOEBA connectivity test").click(run_amoeba_probe, outputs=gr.JSON(label="AMOEBA connectivity"), concurrency_limit=1, api_name=False)
     gr.Button("Check report worker dispatch").click(
         worker_dispatch_diagnostics, outputs=gr.JSON(label="Report worker dispatch"),

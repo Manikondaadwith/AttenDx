@@ -2,6 +2,7 @@
 import base64
 import binascii
 import hmac
+import hashlib
 import json
 import re
 
@@ -52,7 +53,8 @@ def browser_rows(conn, session, details):
     # Independent assessments can only be matched for adults taking both assessments
     # themselves. Unrelated people under a research account share no identity binding.
     return conn.execute("""SELECT b.session_id,b.assessment_session_id,b.task_version,b.payload_json,
-        b.completed_at,b.cognitive_pdf IS NOT NULL AS has_pdf,s.session_id AS origin_id
+        b.completed_at,b.cognitive_pdf IS NOT NULL AS has_pdf,s.session_id AS origin_id,
+        s.analysis_type AS origin_type,s.participant_id AS origin_participant_id
         FROM behavioral_sessions b JOIN assessment_sessions s
           ON s.session_id=b.assessment_session_id AND s.owner_user_id=b.owner_user_id
           AND s.participant_id=b.participant_id
@@ -60,7 +62,7 @@ def browser_rows(conn, session, details):
         WHERE b.owner_user_id=? AND s.consent_status='acknowledged' AND s.status<>'cancelled'
           AND b.status='completed' AND b.completed_at IS NOT NULL
           AND (s.session_id=? OR (?='self' AND ?>=18 AND (
-              (origin.subject='self' AND origin.age=?) OR
+              (origin.subject='self' AND origin.age=? AND origin.sex_male=?) OR
               (s.analysis_type='cognitive' AND
                ( (json_extract(s.consent_data_json,'$.consent_version')='attendx-focus-self-v2' AND
                json_extract(s.consent_data_json,'$.cognitive_age')=?) OR
@@ -68,7 +70,7 @@ def browser_rows(conn, session, details):
                 json_extract(s.consent_data_json,'$.legacy_reuse_attested_age')=?))))))
         ORDER BY b.created_at DESC,b.rowid DESC""",
         (session["owner_user_id"], session["session_id"],
-         details["subject"], details["age"], details["age"], details["age"], details["age"])).fetchall()
+         details["subject"], details["age"], details["age"], details["sex_male"], details["age"], details["age"])).fetchall()
 
 
 def browser_sources(conn, session, details, assets, granted):
@@ -88,12 +90,14 @@ def browser_sources(conn, session, details, assets, granted):
         if not source:
             continue
         source.update(issuer=None, source_kind="browser", origin_id=row["origin_id"],
-                      issued_pdf_sha256=None, pdf_available=bool(row["has_pdf"]),
+                      source_category="standalone" if row["origin_type"] == "cognitive" else "multimodal_browser",
+                      origin_participant_id=row["origin_participant_id"], attempt_id=row["session_id"],
+                      task_version=row["task_version"], attempt_payload_sha256=hashlib.sha256(row["payload_json"].encode()).hexdigest(),
+                      issued_pdf_sha256=None, pdf_available=True, pdf_status="ready" if row["has_pdf"] else "preparable",
                       selected=source_id in granted, fresh=linked and fresh_available)
         if linked:
             fresh_available = False
-        if linked or row["has_pdf"]:
-            sources.append(source)
+        sources.append(source)
     return sources
 
 

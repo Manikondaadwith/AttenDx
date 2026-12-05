@@ -157,11 +157,13 @@ class MultimodalTests(unittest.TestCase):
                 self.assertEqual(self.client.post(route, headers=self.owner, files={"file":("report.pdf",bad)}).status_code,422)
             actual = self.client.post(route, headers=self.owner, files={"file":("report.pdf",pdf)})
             self.assertEqual(actual.status_code,200,actual.text)
-            entry = actual.json()["collection"]["history"][0]
-            export = self.path+"/cognitive-history/"+entry["source_id"]+"/pdf"
+            initial_collection = actual.json()["collection"]
+            selected_id = initial_collection["selected_cognitive_source_id"]
+            self.assertFalse(initial_collection["history"])
+            export = self.path+"/cognitive-history/"+selected_id+"/pdf"
             self.assertEqual(self.client.get(export, headers=self.owner).content,pdf)
             self.assertEqual(self.client.get(export, headers=self.other).status_code,404)
-            self.assertEqual(self.client.post(self.path+"/cognitive-history/"+entry["source_id"],headers=self.owner).status_code,200)
+            self.assertEqual(self.client.post(self.path+"/cognitive-history/"+selected_id,headers=self.owner).status_code,200)
             from model3_intake import scientific_inputs
             with closing(auth.db()) as conn, conn, patch("model3_intake.runtime_blocker", return_value=None):
                 saved = conn.execute("SELECT * FROM assessment_sessions WHERE session_id=?", (self.session_id,)).fetchone()
@@ -171,10 +173,38 @@ class MultimodalTests(unittest.TestCase):
                 self.assertEqual(snapshot["behavior_evidence"]["entered_age_years"], 21)
                 self.assertFalse(snapshot["behavior_evidence"]["acquisition_age_verified"])
             with patch("model3_intake.runtime_blocker", return_value=None), patch("scientific_worker.run_scientific", return_value={"report_type":"amfn_model3","decision":"NoDX"}):
-                self.assertEqual(self.client.post(f"/api/analysis-sessions/{self.session_id}", headers=self.owner).status_code, 202)
+                job = self.client.post(f"/api/analysis-sessions/{self.session_id}", headers=self.owner)
+                self.assertEqual(job.status_code, 202)
                 with closing(auth.db()) as conn:
                     self.assertTrue(report_jobs.run_next(conn))
+            report = self.client.get("/api/analysis-jobs/" + job.json()["job_id"], headers=self.owner).json()
+            document = "/api/reports/" + report["report_id"] + "/cognitive-pdf"
+            self.assertEqual(self.client.get(document, headers=self.owner).content, pdf)
+            self.assertEqual(self.client.get(document, headers=self.other).status_code, 404)
+            self.assertTrue(self.client.get(document.rsplit("/", 1)[0], headers=self.owner).json()["cognitive_pdf_available"])
+            # Another adult-self analysis uses a different generated participant ID.
+            # The signed source is offered only after revalidating matching recordings.
+            original_session, original_path = self.session_id, self.path
+            try:
+                self.session_id = self.client.post("/api/workspace-analyses", headers=self.owner,
+                    json={"analysis_type": "multimodal"}).json()["session_id"]
+                self.path = f"/api/multimodal/{self.session_id}"
+                self.assertEqual(self.save_details(age=21).status_code, 200)
+                self.fixture_recordings()
+                resumed = self.client.get(self.path, headers=self.owner).json()
+                candidate = next(row for row in resumed["history"] if row["source_id"] == selected_id)
+                self.assertEqual(candidate["origin_report_ids"], [report["report_id"]])
+                self.assertEqual(candidate["source_category"], "verified_import")
+                self.assertIsNone(resumed["selected_cognitive_source_id"])
+                self.assertEqual(self.client.get(self.path + "/cognitive-history/" + selected_id + "/pdf", headers=self.owner).content, pdf)
+                self.assertIsNone(self.client.get(self.path, headers=self.owner).json()["selected_cognitive_source_id"])
+                with closing(auth.db()) as conn, conn:
+                    conn.execute("UPDATE multimodal_intake SET subject='other' WHERE session_id=?", (self.session_id,))
+                self.assertEqual(self.client.get(self.path, headers=self.owner).json()["history"], [])
+            finally:
+                self.session_id, self.path = original_session, original_path
             with patch("compatible_pdf.time.time", return_value=claims["expires_at"]+1):
+                self.assertEqual(self.client.get(document, headers=self.owner).content, pdf)
                 self.assertEqual(self.client.get(export, headers=self.owner).content, pdf)
                 self.assertEqual(self.client.get(export, headers=self.other).status_code, 404)
                 from compatible_pdf import reusable_sources
@@ -182,7 +212,8 @@ class MultimodalTests(unittest.TestCase):
                 with closing(auth.db()) as conn:
                     self.assertEqual(reusable_sources(conn, saved, assets, intake(conn, self.session_id)), [])
                 with patch.dict("os.environ", {"ATTENDX_MODEL3_ISSUER_KEYS":"{}"}):
-                    self.assertEqual(self.client.get(export, headers=self.owner).status_code, 422)
+                    self.assertEqual(self.client.get(export, headers=self.owner).status_code, 404)
+                    self.assertEqual(self.client.get(document, headers=self.owner).status_code, 404)
         self.assertFalse(self.client.get(self.path,headers=self.owner).json()["cognition_compatible"])
 
     def test_unverified_original_source_never_becomes_eligible(self):
@@ -423,6 +454,60 @@ class MultimodalTests(unittest.TestCase):
             self.assertFalse(denied.json().get("compatible", False))
             self.assertEqual(self.client.get(history + "/pdf", headers=self.owner).status_code, 404)
             self.assertEqual(snapshot()["behavior_source_id"], fresh_id)
+
+            # A saved but not yet rendered exact browser attempt stays available
+            # for selection; failed rendering never rolls back the scientific job.
+            attempt_id = source.removeprefix("browser-proxy-")
+            with closing(auth.db()) as conn, conn:
+                conn.execute("UPDATE multimodal_intake SET subject='self' WHERE session_id=?", (self.session_id,))
+                conn.execute("UPDATE behavioral_sessions SET cognitive_pdf=NULL WHERE session_id=?", (attempt_id,))
+            listing = self.client.get("/api/assessment-sessions", headers=self.owner).json()
+            entry = next(row for row in listing if row["session_id"] == standalone["session_id"])
+            self.assertEqual(entry["behavioral"]["attempt_id"], attempt_id)
+            candidate = next(row for row in self.client.get(self.path, headers=self.owner).json()["history"]
+                             if row["source_id"] == source)
+            self.assertTrue(candidate["pdf_available"])
+            confirm = self.client.post(history, headers=self.owner).json()
+            self.assertEqual(confirm["selected_cognitive_source_id"], source)
+
+            begin = f"/api/analysis-sessions/{self.session_id}"
+            self.assertEqual(self.client.post(begin, params={"expected_source": fresh_id}, headers=self.owner).status_code, 409)
+            queued = self.client.post(begin, params={"expected_source": source}, headers=self.owner)
+            self.assertEqual(queued.status_code, 202, queued.text)
+            repeated = self.client.post(begin, params={"expected_source": source}, headers=self.owner)
+            self.assertEqual(repeated.json()["job_id"], queued.json()["job_id"])
+            self.assertEqual(self.client.post(begin, params={"expected_source": fresh_id}, headers=self.owner).status_code, 409)
+            with (patch("scientific_worker.run_scientific", return_value={"report_type":"amfn_model3","decision":"NoDX"}) as science,
+                  patch("report_jobs.render_pdf", side_effect=RuntimeError("fixture rendering outage")),
+                  patch("cognitive_reuse.render_cognitive_pdf", side_effect=RuntimeError("fixture rendering outage"))):
+                with closing(auth.db()) as conn:
+                    self.assertTrue(report_jobs.run_next(conn))
+                job = self.client.get("/api/analysis-jobs/" + queued.json()["job_id"], headers=self.owner).json()
+                report_url = "/api/reports/" + job["report_id"]
+                cognitive_url = report_url + "/cognitive-pdf"
+                self.assertEqual(job["status"], "completed")
+                details = self.client.get(report_url, headers=self.owner).json()
+                self.assertEqual(details["cognitive_pdf_status"], "preparable")
+                self.assertEqual(details["combined_pdf_status"], "preparable")
+                self.assertEqual(self.client.get(cognitive_url, headers=self.owner).status_code, 503)
+                self.assertEqual(self.client.get(cognitive_url, headers=self.other).status_code, 404)
+                with patch("participants.render_pdf", side_effect=RuntimeError("fixture rendering outage")):
+                    self.assertEqual(self.client.get(report_url + "/pdf", headers=self.owner).status_code, 503)
+                science.assert_called_once()
+
+            repaired = b"%PDF-exact-archived-attempt-fixture\n%%EOF"
+            with patch("cognitive_reuse.render_cognitive_pdf", return_value=repaired) as cog_render:
+                for _ in range(2):
+                    retrieved = self.client.get(cognitive_url, headers=self.owner)
+                    self.assertEqual(retrieved.status_code, 200, retrieved.text)
+                    self.assertEqual(retrieved.content, repaired)
+                cog_render.assert_called_once()
+                self.assertEqual(cog_render.call_args.args[:2], (standalone["session_id"], attempt_id))
+            self.assertEqual(self.client.get(report_url, headers=self.owner).json()["cognitive_pdf_status"], "ready")
+            self.assertTrue(self.client.get(report_url + "/pdf", headers=self.owner).content.startswith(b"%PDF"))
+            self.assertEqual(self.client.get(report_url, headers=self.owner).json()["combined_pdf_status"], "ready")
+            with closing(auth.db()) as conn:
+                self.assertEqual(conn.execute("SELECT count(*) FROM analysis_runs WHERE session_id=?", (self.session_id,)).fetchone()[0], 1)
 
     def test_unspecified_provenance_preserves_permission_requirements(self):
         self.assertEqual(self.save_details(use="unspecified", adult_permission=False).status_code, 422)

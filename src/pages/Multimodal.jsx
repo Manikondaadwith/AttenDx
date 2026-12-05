@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Activity, Brain, Scan, ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, Mail, Upload } from "lucide-react";
+import { Activity, Brain, Scan, ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, FileText, Mail, Upload } from "lucide-react";
 import { EEGArt, MRIArt, CognitiveArt } from "../components/MultimodalArt.jsx";
 import ConvergenceSculpture from "../components/ConvergenceSculpture.jsx";
 import { uploadResearchFileWithProgress } from "../api.js";
@@ -8,6 +8,7 @@ import { usesVercelGateway } from "../services/apiUrl.js";
 import {
   verifyCognitivePdf, selectCognitiveHistory, downloadVerifiedCognitivePdf, abandonMultimodal, beginMultimodal, getMultimodal, cachedMultimodal, freshMultimodal, rememberMultimodal, retryMultimodalEmail, saveMultimodalDetails,
 } from "../services/participantRepository.js";
+import { cognitiveAccepted, cognitivePhases, intakeError, pdfSize, sourceDate, uniqueHistorySources } from "./cognitiveIntake.js";
 import { analysisVisual, collectionStage, reportHref, autoAnalysisDecision } from "./multimodalState.js";
 import { recordingSlots, addRecordingFiles, recordingBundle } from "./recordingBundle.js";
 import "./multimodal.css";
@@ -139,7 +140,7 @@ function DetailsForm({ previous, onSave, busy, heading, autoReportEmail }) {
   </form>;
 }
 
-function FileDrop({ name, accepts, onFile, disabled, multiple=false }) {
+function FileDrop({ name, accepts, onFile, disabled, multiple=false, replacement=false }) {
   const input = useRef(null);
   const label = useId();
   const [over, setOver] = useState(false);
@@ -152,7 +153,7 @@ function FileDrop({ name, accepts, onFile, disabled, multiple=false }) {
   }}>
     <Upload size={19} strokeWidth={1.5} aria-hidden="true"/>
     <p id={label}>Drop your {name} {multiple ? "files" : "file"} here</p>
-    <button type="button" className="amfn-browse" disabled={disabled} aria-label={`Browse ${name} files`} onClick={()=>input.current.click()}>Browse files</button>
+    <button type="button" className="amfn-browse" disabled={disabled} aria-label={replacement?`Replace ${name} file`:`Browse ${name} files`} onClick={()=>input.current.click()}>{replacement?"Replace file":"Browse files"}</button>
     <input ref={input} multiple={multiple} type="file" accept={accepts.join(",")} aria-labelledby={label} hidden onChange={event => {
       const file = multiple ? Array.from(event.target.files) : event.target.files[0];
       event.target.value = "";
@@ -219,29 +220,75 @@ function Recording({ stage, data, heading, busy, checking, accepted, progress, o
 }
 
 // ATTENDX_AUTO_ANALYSIS_V1
-function Cognitive({ stage, data, heading, onChoose, onBack, onPdf, onSelectHistory, onDownloadVerified, onReturn, busy, historyLoading }) {
+const cognitiveSourceLabels = {
+  standalone:"Standalone cognitive assessment",
+  multimodal_browser:"Cognitive assessment from a multimodal analysis",
+  verified_import:"Verified imported cognitive assessment",
+};
+
+function Cognitive({ stage, data, heading, onChoose, onBack, onPdf, onSelectHistory, onDownloadVerified, onReturn,
+  onCancelIntake, intake, intakeWorking, busy, historyLoading }) {
+  const [selectedId, setSelectedId] = useState("");
+  const rows = uniqueHistorySources(data.history);
+  const chooseSource = rows.find(row => row.source_id === selectedId &&
+    (!row.compatibility || ["eligible","confirmation_required"].includes(row.compatibility)));
   if (stage === "cognition_import" || stage === "cognition_history") {
     const importing = stage === "cognition_import";
+    const waiting = intakeWorking && !intake;
+    const checking = intake && !["rejected", "accepted"].includes(intake.phase);
     return <>
       <div className="amfn-art amfn-art-small"><CognitiveArt kind={importing ? "import" : "history"}/></div>
       <p className="amfn-kicker">Cognition · Attention &amp; performance</p>
-      <h2 ref={heading} tabIndex={-1}>{importing ? "Import a report." : "Use analysis history."}</h2>
-      <p className="amfn-description">{importing ? "Choose an authorized cognitive PDF for these recordings." : historyLoading ? "Checking saved assessments…" : data.history.length ? "Choose an eligible assessment for these recordings." : data.history_reason}</p>
-      {data.focus_unfinished && <p className="amfn-helper">Your unfinished cognitive assessment stays saved in AttenDx Focus. These input options use separate measurements.</p>}
-      {importing && <>
-        <FileDrop name="PDF" accepts={[".pdf"]} onFile={onPdf} disabled={busy}/>
-      </>}
-      {!importing && data.history.length > 0 && <div className="amfn-cognitive-choices">
-        {data.history.map(record=><div key={record.source_id}>
-        <button type="button" key={record.source_id} disabled={busy} onClick={()=>onSelectHistory(record.source_id,record.requires_confirmation)}>
-          <CognitiveArt kind="history"/><span><strong>{record.source_kind==="browser" ? "Browser cognitive assessment" : "Research cognitive assessment"}</strong>
-            <small>{record.requires_confirmation ? "Confirm original age and participant · " : ""}{[record.assessment_id, record.assessment_date && new Date(record.assessment_date).toLocaleDateString()].filter(Boolean).join(" · ")}</small></span>
-          <ChevronRight size={16} aria-hidden="true"/>
-        </button>
-        {record.pdf_available && <button type="button" className="amfn-link" disabled={busy} onClick={()=>onDownloadVerified(record.source_id)}>Download PDF</button>}
-        </div>)}
-      </div>}
-      <Back onClick={onBack}/>
+      <h2 ref={heading} tabIndex={-1}>{importing ? "Import a cognitive report." : "Choose from Analysis History."}</h2>
+      {data.focus_unfinished && <p className="amfn-helper">Your unfinished cognitive assessment remains saved in AttenDx Focus.</p>}
+      {waiting && <p className="amfn-helper" role="status">Finishing the previous check before you can choose again…</p>}
+      {importing ? <>
+        <p className="amfn-description">Choose an authorized cognitive PDF for these recordings.</p>
+        {intake?.file && <div className="amfn-cognitive-file" data-state={intake.phase}>
+          <FileText size={22} aria-hidden="true"/>
+          <div><strong>{intake.file.name}</strong><p>{pdfSize(intake.file.size)} · PDF</p></div>
+          <p className="amfn-cognitive-state" role={intake.error?"alert":"status"}>
+            {checking && <span className="amfn-indeterminate" aria-hidden="true"/>}
+            {cognitivePhases[intake.phase]}{intake.error ? `: ${intake.error}` : "…"}
+          </p>
+          {intake.phase === "rejected" && <button type="button" className="amfn-link" disabled={busy||intakeWorking} onClick={()=>onPdf(intake.file)}>Try again</button>}
+        </div>}
+        {!checking && <FileDrop name="PDF" accepts={[".pdf"]} onFile={onPdf} disabled={busy||intakeWorking} replacement={Boolean(intake?.file)}/>}
+      </> : historyLoading ? <p className="amfn-description" role="status">Checking saved assessments…</p>
+        : !rows.length || !rows.some(row => !row.compatibility || ["eligible","confirmation_required"].includes(row.compatibility)) ? <>
+          <p className="amfn-description">No compatible cognitive assessments were found.</p>
+          {data.history_reason && <p className="amfn-helper">{data.history_reason}</p>}
+          {!rows.length && <div className="amfn-actions">
+            <button type="button" className="amfn-link" disabled={busy||intakeWorking} onClick={()=>onChoose("import")}>Import a verified cognitive PDF</button>
+            <button type="button" className="amfn-link" disabled={busy||intakeWorking} onClick={()=>onChoose("task")}>Perform assessment</button>
+          </div>}
+        </> : <p className="amfn-description">Select the cognitive measurements you want to use with these recordings.</p>}
+      {!importing && !historyLoading && rows.length > 0 && <fieldset className="amfn-history-options" disabled={busy||intakeWorking}>
+        <legend className="amfn-visually-hidden">Saved cognitive assessments</legend>
+        {rows.map(record => {
+          const canSelect = !record.compatibility || ["eligible","confirmation_required"].includes(record.compatibility);
+          const label = cognitiveSourceLabels[record.source_category] || (record.source_kind==="browser" ? "Browser cognitive assessment" : "Verified cognitive assessment");
+          const compatibility = record.requires_confirmation || record.compatibility==="confirmation_required" ? "Original age and participant confirmation required"
+            : canSelect ? "Compatible with this analysis" : record.compatibility_reason || "Not compatible with this analysis";
+          return <div className="amfn-history-option" key={record.source_id} data-selected={selectedId===record.source_id}>
+            <label><input type="radio" name="cognitive-source" value={record.source_id} disabled={!canSelect} checked={selectedId===record.source_id}
+              onChange={()=>setSelectedId(record.source_id)}/>
+              <span><strong>{label}</strong><small>{[sourceDate(record.assessment_date),record.assessment_id,
+                Number.isFinite(record.recorded_age) && `Recorded age ${record.recorded_age}`].filter(Boolean).join(" · ")}</small>
+                <small>{compatibility} · {record.pdf_available ? "PDF available" : "PDF unavailable"}</small>
+                {record.origin_report_ids?.length > 0 && <small>Used in {record.origin_report_ids.length} saved {record.origin_report_ids.length===1?"report":"reports"}</small>}
+              </span>
+            </label>
+            {record.pdf_available && <button type="button" className="amfn-link" onClick={()=>onDownloadVerified(record.source_id)}>Download cognitive PDF<span className="amfn-visually-hidden"> for {record.assessment_id || sourceDate(record.assessment_date)}</span></button>}
+          </div>;
+        })}
+      </fieldset>}
+      {!importing && intake && <p className="amfn-helper" role={intake.error?"alert":"status"}>{intake.error || cognitivePhases[intake.phase]}</p>}
+      <div className="amfn-actions">
+        <Back onClick={onBack}>{checking?"Cancel and go back":"Back"}</Back>
+        {checking && <button type="button" className="amfn-link" onClick={onCancelIntake}>Cancel check</button>}
+        {!importing && <MultimodalAction onClick={()=>onSelectHistory(chooseSource)} disabled={!chooseSource || busy || historyLoading || intakeWorking}>Use Selected Assessment</MultimodalAction>}
+      </div>
     </>;
   }
   return <>
@@ -335,7 +382,11 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
   const pending = useRef(false);
   // ATTENDX_REVIEWER_DEMO_V1
   const handledAutoRequest = useRef(null);
-  const [startRequested, setStartRequested] = useState(false);
+  const [startRequested, setStartRequested] = useState(null);
+  const [cognitiveIntake, setCognitiveIntake] = useState(null);
+  const [intakeWorking, setIntakeWorking] = useState(false);
+  const intakeLock = useRef(null);
+  const starting = useRef(null);
   const transfer = useRef(null);
   
   const heading = useRef(null);
@@ -367,7 +418,15 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
     } else {
       setData(null); setStage(null); setLoading(false);setRefreshing(false); setLoadFailure(null); setError("");
     }
-    return () => { controller.abort(); transfer.current?.abort(); };
+    return () => {
+      controller.abort();
+      transfer.current?.abort();
+      if (intakeLock.current) {
+        intakeLock.current.cancelled = true;
+        intakeLock.current.controller.abort();
+      }
+      starting.current?.abort();
+    };
   },[id,retry]);
 
   const current = stage || collectionStage(data);
@@ -386,7 +445,24 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
     focusNext.current=false;
   },[current,loading,visual]);
 
+  function cancelCognitiveIntake() {
+    const op = intakeLock.current;
+    if (op) {
+      op.cancelled = true;
+      // An uploaded request may commit even if the browser aborts it. Keep
+      // the mutation lock until it terminates; a cancelled response never starts analysis.
+      if (op.phase === "selected" || op.phase === "reading") op.controller.abort();
+    }
+    setCognitiveIntake(null);
+    setStartRequested(null);
+  }
+
   function go(next) {
+    cancelCognitiveIntake();
+    if (next && autoStartRequest && handledAutoRequest.current !== autoStartRequest) {
+      handledAutoRequest.current = autoStartRequest;
+      onAutoStartHandled?.();
+    }
     focusNext.current=true; setStage(next); setError("");
   }
 
@@ -398,27 +474,45 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
     finally { pending.current=false; setBusy(false); }
   }
 
-  function startAnalysis() {
+  function startAnalysis(expectedSource = null) {
     return perform(async()=>{
-      if (!data?.can_begin || data.session_id!==id) throw new Error("The analysis is not ready to start.");
+      if (!data?.can_begin || data.session_id!==id || !live.current ||
+          ownerToken.current !== localStorage.getItem("attendx-auth-token")) {
+        throw new Error("The analysis is not ready to start.");
+      }
+      if (expectedSource && !cognitiveAccepted(data, id, expectedSource)) {
+        throw new Error("The selected assessment changed. Choose the cognitive source again.");
+      }
       focusNext.current=true;
-      onJob(await beginMultimodal(id));
+      const controller = new AbortController();
+      starting.current = controller;
+      const timer = setTimeout(() => controller.abort(new DOMException("Submitting took too long. Check the current analysis before retrying.","TimeoutError")),60_000);
+      try {
+        const result = await beginMultimodal(id, {expectedSource, signal:controller.signal});
+        if (live.current && !controller.signal.aborted && ownerToken.current === localStorage.getItem("attendx-auth-token")) {
+          onJob(result);
+        }
+      } finally {
+        clearTimeout(timer);
+        if (starting.current === controller) starting.current = null;
+      }
     });
   }
 
   useEffect(()=>{
     const taskRequest = autoStartRequest && handledAutoRequest.current!==autoStartRequest;
-    const decision = autoAnalysisDecision({requested:taskRequest || startRequested, loading:loading||refreshing||historyLoading, stage, data, id, job, busy:busy || pending.current});
+    const explicitSource = typeof startRequested === "string" ? startRequested : null;
+    const decision = autoAnalysisDecision({requested:taskRequest || explicitSource, loading:loading||refreshing||historyLoading, stage, data, id, job, busy:busy || pending.current || intakeWorking});
     if (decision==="wait") return;
     if (taskRequest) {
       handledAutoRequest.current=autoStartRequest;
       onAutoStartHandled?.();
     }
-    if (startRequested) setStartRequested(false);
+    if (explicitSource) setStartRequested(null);
     if (decision==="submit") {
-      void startAnalysis();
+      void startAnalysis(explicitSource || cognitiveAccepted(data,id));
     }
-  },[autoStartRequest,startRequested,loading,refreshing,historyLoading,stage,data,id,job,busy]);
+  },[autoStartRequest,startRequested,loading,refreshing,historyLoading,stage,data,id,job,busy,intakeWorking]);
 
   function save(body) {
     return perform(async()=>{
@@ -461,22 +555,69 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
   function confirmLegacy(){
     return window.confirm(`Confirm that you personally completed this earlier assessment at age ${data.details.age}, that these EEG and MRI recordings belong to you, and that reuse is authorized. If not, cancel and choose a matching assessment.`);
   }
-  function checkPdf(file) {
-    return perform(async()=>{
-      if (!file.name.toLowerCase().endsWith(".pdf") || await file.slice(0,5).text() !== "%PDF-") {
-        throw new Error("Choose a valid AttenDx PDF.");
-      }
-      const result = await verifyCognitivePdf(id,file);
-      if(result.confirmation_source){
-        if(!confirmLegacy())return;
-        setData(rememberMultimodal(await selectCognitiveHistory(id,result.confirmation_source),ownerToken.current));
+  async function cognitiveOperation(file, record = null) {
+    if (!id || pending.current || refreshing || historyLoading || intakeLock.current) return;
+    if (!file && !record) return;
+    const op = {controller:new AbortController(), phase:file ? "selected" : "selecting", cancelled:false};
+    const {signal} = op.controller;
+    const isCurrent = () => live.current && intakeLock.current === op && !op.cancelled &&
+      !signal.aborted && ownerToken.current === localStorage.getItem("attendx-auth-token");
+    const state = (phase, reason = "") => {
+      op.phase = phase;
+      if (isCurrent()) setCognitiveIntake({phase,file,error:reason});
+    };
+    intakeLock.current = op;
+    setIntakeWorking(true); setError(""); setStartRequested(null);
+    state(op.phase);
+    let timer;
+    try {
+      let next, expected;
+      const useHistory = async (source, needsConfirmation) => {
+        if (needsConfirmation && !confirmLegacy()) {
+          state("rejected", "Confirmation was cancelled. Choose a matching assessment or another PDF.");
+          return null;
+        }
+        if (!isCurrent()) return null;
+        state("selecting");
+        timer = setTimeout(() => op.controller.abort(new DOMException("Selection timed out","TimeoutError")), 60_000);
+        return selectCognitiveHistory(id, source, {signal});
+      };
+      if (file) {
+        const result = await verifyCognitivePdf(id, file, {signal, onPhase:state});
+        if (!isCurrent()) return;
+        if (result.confirmation_source) {
+          next = await useHistory(result.confirmation_source, true);
+          if (!next) return;
+        } else {
+          if (!result.compatible) throw new Error(result.reason || "The PDF is not compatible with these recordings.");
+          next = result.collection;
+          expected = result.source_id || null;
+        }
       } else {
-        if (!result.compatible) throw new Error(result.reason);
-        setData(rememberMultimodal(result.collection,ownerToken.current));
+        next = await useHistory(record.source_id, record.requires_confirmation || record.compatibility==="confirmation_required");
+        if (!next) return;
+        if (!record.requires_confirmation && record.compatibility !== "confirmation_required") expected = record.source_id;
       }
-      go(null);
-      setStartRequested(true);
-    });
+      if (!isCurrent()) return;
+      const selected = cognitiveAccepted(next,id,expected);
+      if (!selected) throw new Error("The selected cognitive source could not be confirmed. Choose it again.");
+      setData(rememberMultimodal(next,ownerToken.current));
+      state("accepted");
+      focusNext.current = true;
+      setStage(null);
+      setStartRequested(selected);
+    } catch (reason) {
+      if (op.controller.signal.reason?.name === "TimeoutError" && live.current && intakeLock.current === op && !op.cancelled
+          && ownerToken.current === localStorage.getItem("attendx-auth-token")) {
+        setCognitiveIntake({phase:"rejected",file,error:intakeError(op.controller.signal.reason)});
+      } else if (isCurrent() && reason.name !== "AbortError") state("rejected",intakeError(reason));
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (intakeLock.current === op) {
+        intakeLock.current = null;
+        if (live.current) setIntakeWorking(false);
+      }
+    }
   }
 
   return <div className="amfn-page">
@@ -485,6 +626,11 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
       <h1>Multimodal analysis</h1>
       <p>Three complementary perspectives. One integrated analysis.</p>
     </header>
+    {cognitiveIntake?.phase === "accepted" && <p className="amfn-cognitive-acceptance" role="status">
+      <Check size={16} aria-hidden="true"/> Cognitive measurements accepted.
+      {cognitiveIntake.file && <span> {cognitiveIntake.file.name}</span>}
+      {visual === "ready" && busy && " Preparing your analysis…"}
+    </p>}
     {refreshing&&!loading&&<p className="amfn-helper" role="status">Synchronizing saved measurements…</p>}
     {loading ? <p className="amfn-loading" role="status">Opening your analysis…</p> :
       loadFailure ? <section className="amfn-card"><h2>Analysis unavailable.</h2>
@@ -504,16 +650,19 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
           <div className="amfn-ready-actions">
             <button type="button" className="amfn-link" onClick={()=>go("cognition")} disabled={busy||refreshing}>Choose cognitive source</button>
             <button type="button" className="amfn-link" onClick={()=>go("eeg")} disabled={busy||refreshing}>Edit recordings</button>
-            <MultimodalAction disabled={busy} onClick={()=>{setLoading(true);setStartRequested(true);setRetry(value=>value+1);}}>Check again</MultimodalAction>
+            <MultimodalAction disabled={busy} onClick={()=>{setLoading(true);setRetry(value=>value+1);}}>Check again</MultimodalAction>
           </div>
         </> : <>
           <p role="status" className="amfn-description">{busy ? "Submitting the saved measurements to the analysis service." : "Your saved inputs are ready for the analysis service."}</p>
-          {!busy && !startRequested && !(autoStartRequest && handledAutoRequest.current!==autoStartRequest) && <MultimodalAction disabled={refreshing||historyLoading} onClick={startAnalysis}>{error ? "Retry analysis" : "Resume analysis"}</MultimodalAction>}
+          {!busy && !startRequested && !(autoStartRequest && handledAutoRequest.current!==autoStartRequest) && <div className="amfn-ready-actions">
+            <button type="button" className="amfn-link" onClick={()=>go("cognition")} disabled={refreshing||historyLoading}>Choose cognitive source</button>
+            <MultimodalAction disabled={refreshing||historyLoading} onClick={()=>startAnalysis(cognitiveAccepted(data,id))}>{error ? "Retry analysis" : "Resume analysis"}</MultimodalAction>
+          </div>}
         </>}
         {error && <p className="amfn-error" role="alert">{error}</p>}
       </section> : visual ? <>
         <Convergence visual={visual} data={data} job={job || data.job} heading={heading} busy={busy||refreshing} jobError={jobError}
-          onEdit={()=>go("eeg")} onChooseCognition={()=>go("cognition")} onStart={startAnalysis}
+          onEdit={()=>go("eeg")} onChooseCognition={()=>go("cognition")} onStart={()=>startAnalysis()}
           onHistory={onHistory} onStartNew={onStartNew} onOpenReport={onOpenReport} onRetry={()=>perform(async()=>{await retryMultimodalEmail(id);onSessionChanged(id);})}/>
         {error && <p className="amfn-wide-error amfn-error" role="alert">{error}</p>}
       </> : <>
@@ -525,9 +674,11 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
                 onUpload={upload} onBack={()=>go(current==="mri" ? "eeg" : data.assets.length ? null : "details")}
                 onKeep={()=>go(current==="eeg" ? "mri" : "cognition")}/> :
                 <Cognitive stage={current} data={data} heading={heading} onBack={()=>go(current==="cognition" ? "mri" : "cognition")}
-                  onPdf={checkPdf} busy={busy||refreshing} historyLoading={historyLoading} onReturn={()=>go(null)}
-                          onDownloadVerified={source=>perform(()=>downloadVerifiedCognitivePdf(id,source))}
-                  onSelectHistory={(source,requiresConfirmation)=>perform(async()=>{if(requiresConfirmation&&!confirmLegacy())return;setData(rememberMultimodal(await selectCognitiveHistory(id,source),ownerToken.current));go(null);setStartRequested(true);})} onChoose={choice=>choice==="task" ? onTasks(id) : go(`cognition_${choice}`)}/>}
+                  onPdf={file=>void cognitiveOperation(file)} busy={busy||refreshing} historyLoading={historyLoading} onReturn={()=>go(null)}
+                  intake={cognitiveIntake} intakeWorking={intakeWorking} onCancelIntake={cancelCognitiveIntake}
+                  onDownloadVerified={source=>perform(()=>downloadVerifiedCognitivePdf(id,source,{shouldDownload:()=>live.current}))}
+                  onSelectHistory={source=>void cognitiveOperation(null,source)}
+                  onChoose={choice=>choice==="task" ? onTasks(id) : go(`cognition_${choice}`)}/>}
           </div>
           {error && <p className="amfn-error" role="alert">{error}</p>}
           {id && !data?.job && <details className="amfn-abandon">

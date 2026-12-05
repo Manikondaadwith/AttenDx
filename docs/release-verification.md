@@ -85,3 +85,66 @@ legacy secure-link message does not establish receipt under the revised template
 
 The deployment did not include model binaries, feature or calibration code,
 the scientific contract, or participant records.
+
+## Cognitive intake and exact report documents
+
+Rollback baseline: GitHub `c26ac72c6a62ab1aef050a89508d263c0c83a00a`, Vercel
+`dpl_3p5H1fBesYxUjTmCeLkmmM94Podv`, private Space
+`a5949297515b0d925627186a3b68a3ded80e71d4`. Deploy the reviewed Space overlay
+before updating the production gateway and frontend. Verify the running private
+revision and production alias independently after deployment.
+
+- The upload card distinguishes local file reading, the actual upload, server
+  verification, and acceptance or rejection. It does not guess server percentages.
+  Opening History does not select or submit. Previewing or downloading a candidate
+  is separate from explicitly confirming that source. Submission fences against
+  a changed source and retains existing durable job idempotency.
+- The completed-report cognitive document is addressed by report ID. It is resolved
+  from the completed job's exact immutable browser attempt or signed original
+  source, not from the session's latest assessment. Existing originals are not
+  reformatted, and older reports with insufficient evidence show that their
+  cognitive PDF is unavailable. File preparation/cache retry is independent of
+  scientific classification. It does not enqueue inference or email.
+- All report emails have one authenticated **View Report** action. The canonical
+  PDF is attached only when explicitly permitted by the stored delivery mode,
+  deployment policy, verified recipient, and eligible adult self-assessment.
+  Current participant and guardian consent records do not separately authorize
+  email attachments for minors or other participants. Those reports retain one
+  protected link, and existing opt-outs are unchanged.
+- The hosted operator diagnostic is dormant unless armed in private Space settings.
+  It sends only a synthetic, clearly labeled PDF to the verified sender/owner
+  address; it creates no assessment or patient record. A durable exclusive
+  claim made before the Gmail API call prevents repeat attempts after restarts
+  or uncertain responses. Remove the temporary arm after checking status; never
+  delete its claim to induce a retry. Provider acceptance and a matching inbox
+  checksum are distinct from report-job delivery and do not establish the
+  active refresh token's issuance date or indefinite durability.
+
+The private Space deployed this source-only overlay at
+`909e0bf95d19e21ea0860aa7d02dd49508b06998`, with the rollback revision above
+as its only parent. The authenticated Files page showed Running on Zero. All
+11 changed remote source hashes match the release manifest. The frozen contract
+digest `d29a05fbd9eaa438d186047168d2cdb68684894a18d29791d25d841f57e1832e`
+and frozen model metadata digest
+`5c7ba82bcc697100ee18bce216d08c86a58e459a5cfc3f8b4f5be428454074e2`
+match the previous release. No model binary was downloaded or rewritten.
+
+The targeted browser checks in `tests/browser/` use only localhost, browser
+fixtures and synthetic data. They do not attest to a new production assessment.
+A successful GitHub write does not establish the serving Vercel revision;
+resolve the production alias and compare its Git commit to main.
+
+Local release results: 72 frontend tests passed, the production build passed,
+and 81 backend tests passed with one intentionally skipped cloud-capacity check.
+Isolated Chromium verified the intake and picker, plus separate document downloads
+and retry on desktop and mobile.
+
+On December 5, 2026 at 15:23:20 UTC the verified owner inbox received exactly one
+synthetic transport test through the Space's configured Gmail API grant. It had a
+single authenticated History action and a 1,743-byte `application/pdf` attachment
+with SHA-256
+`1e5a8aa026b8fbea4e23f1accb32251a634a4a812e6c9212f4eaa577bb43d153`,
+matching the runtime's logged digest. Its text explicitly identified it as a
+synthetic test without participant data. The temporary arm was removed; the
+durable one-shot claim remains. This confirms current Gmail transport, not
+delivery of a new real assessment or future OAuth refresh-token longevity.

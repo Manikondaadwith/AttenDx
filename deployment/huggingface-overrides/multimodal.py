@@ -3,7 +3,6 @@ from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 import json
-import os
 import time
 from typing import Literal
 
@@ -15,7 +14,7 @@ from participants import current_user, session_summary
 from report_jobs import attachments_allowed, complete_tasks, public_app_url
 from model3_intake import COGNITION_BLOCKER, recording_assets, scientific_inputs, select_source
 from cognitive_reuse import PREFIX, decode_pdf, grant_browser_source, stored_browser_pdf, verify_browser_pdf, legacy_candidates, attest_legacy, CONFIRM_PREFIX
-from compatible_pdf import attach_signed_pdf, read_claims
+from compatible_pdf import attach_signed_pdf
 
 router = APIRouter(prefix="/api/multimodal", tags=["multimodal"])
 CONSENT_VERSION = "attendx-multimodal-permission-v1"
@@ -80,6 +79,49 @@ def active_recordings(conn, session_id):
         ORDER BY a.uploaded_at,a.rowid""", (session_id,))}
 
 
+def history_items(conn, session, sources, legacy_rows):
+    # Source IDs, not whole report payloads. The completed association comes
+    # from immutable job snapshots, so repeated reuse does not duplicate cards.
+    references = {}
+    if sources:
+        for row in conn.execute("""SELECT r.report_id,r.session_id,
+            json_extract(j.inputs_json,'$.cognitive_pdf_reference.source_id') AS source_id
+            FROM report_jobs j JOIN classification_reports r ON r.report_id=j.report_id
+              AND r.run_id=j.job_id AND r.owner_user_id=j.owner_user_id AND r.session_id=j.session_id
+            JOIN analysis_runs a ON a.run_id=r.run_id AND a.status='completed' AND a.owner_user_id=r.owner_user_id
+            WHERE j.owner_user_id=? AND j.kind='multimodal' AND j.status='completed'
+            ORDER BY r.created_at DESC,r.report_id""", (session["owner_user_id"],)):
+            if row["source_id"]:
+                references.setdefault(row["source_id"], []).append((row["report_id"], row["session_id"]))
+    results = []
+    for source in sources:
+        origins = references.get(source["source_id"], [])
+        if source.get("origin_id") == session["session_id"]:
+            continue
+        if source.get("source_kind") == "signed" and not origins:
+            # New imports can be selected on this draft through the verifier.
+            # History only offers imported evidence from completed assessments.
+            continue
+        try:
+            age = json.loads(source["record_json"]).get("age")
+        except (AttributeError, ValueError, TypeError):
+            age = None
+        results.append({
+            "source_id": source["source_id"], "assessment_date": source["assessment_date"],
+            "assessment_id": source.get("origin_id") or (origins[0][1] if origins else None),
+            "source_kind": source.get("source_kind"), "source_category": source.get("source_category", "authorized_source"),
+            "recorded_age": age, "compatibility": "eligible", "origin_report_ids": [pair[0] for pair in origins],
+            "pdf_available": bool(source["issued_pdf_sha256"] or source.get("pdf_available")),
+        })
+    results.extend({
+        "source_id": CONFIRM_PREFIX + legacy["session_id"], "assessment_date": legacy["completed_at"],
+        "assessment_id": legacy["origin_id"], "source_kind": "browser", "source_category": "standalone",
+        "recorded_age": None, "compatibility": "confirmation_required", "origin_report_ids": [],
+        "pdf_available": False, "requires_confirmation": True,
+    } for legacy in legacy_rows)
+    return results
+
+
 def collection(conn, session, owner):
     session_id = session["session_id"]
     row = intake(conn, session_id)
@@ -100,10 +142,9 @@ def collection(conn, session, owner):
         "cognition_compatible": selected is not None,
         "focus_unfinished": checkpoint_exists(conn, session_id),
         "formats": FILE_FORMATS,
-        "history": [{"source_id": source["source_id"], "assessment_date": source["assessment_date"],
-                     "assessment_id": source.get("origin_id"), "source_kind": source.get("source_kind"),
-                     "pdf_available": bool(source["issued_pdf_sha256"] or source.get("pdf_available"))}
-                    for source in sources] + [{"source_id":CONFIRM_PREFIX+legacy["session_id"],"assessment_date":legacy["completed_at"],"assessment_id":legacy["origin_id"],"source_kind":"browser","pdf_available":False,"requires_confirmation":True} for legacy in legacy_candidates(conn,session,row,recording_assets(conn,session))],
+        "selected_cognitive_source_id": selected["source_id"] if selected else None,
+        "history": history_items(conn, session, sources, legacy_candidates(
+            conn, session, row, recording_assets(conn, session))),
         "history_reason": HISTORY_BLOCKER,
         "email_delivery": row["email_delivery"] if row else "disabled",
         "email_attachment_available": attachments_allowed(),
@@ -229,7 +270,8 @@ def use_cognitive_history(session_id: str, source_id: str, authorization: str | 
             source_id=attest_legacy(conn,session,intake(conn,session_id),recording_assets(conn,session),source_id[len(CONFIRM_PREFIX):])
         _, sources, _, _ = scientific_inputs(conn, session)
         source = next((row for row in sources if row["source_id"] == source_id), None)
-        if not source:
+        if (not source or not (source.get("fresh") or source.get("selected")
+                               or history_items(conn, session, [source], []))):
             raise HTTPException(404, "No verified cognitive record is available for these recordings.")
         if source.get("source_kind") == "browser":
             grant_browser_source(conn, session, recording_assets(conn, session), source)
@@ -296,38 +338,42 @@ def match_cognitive_pdf(session_id, owner, pdf):
 
 
 @router.get("/{session_id}/cognitive-history/{source_id}/pdf")
-def download_source_report(session_id: str, source_id: str, authorization: str | None = Header(default=None)):
+def download_source_report(session_id: str, source_id: str, authorization: str | None = Header(default=None),
+                           preview: bool = False):
+    from pdf_delivery import associated_cognitive_document, pdf_headers, saved_cognitive_pdf
     owner = current_user(authorization)["user_id"]
+    missing = "This compatible cognitive PDF is unavailable."
     with closing(db()) as conn:
         session = owned_session(conn, session_id, owner)
-        if session["consent_status"] != "acknowledged":
-            raise HTTPException(404, "This compatible cognitive PDF is unavailable.")
-        completed = conn.execute("""SELECT j.inputs_json FROM report_jobs j JOIN classification_reports r
-            ON r.report_id=j.report_id AND r.session_id=j.session_id AND r.owner_user_id=j.owner_user_id
+        if session["consent_status"] != "acknowledged" or session["status"] == "cancelled":
+            raise HTTPException(404, missing)
+        completed = conn.execute("""SELECT j.inputs_json,r.report_id FROM report_jobs j JOIN classification_reports r
+            ON r.report_id=j.report_id AND r.run_id=j.job_id AND r.session_id=j.session_id AND r.owner_user_id=j.owner_user_id
             WHERE j.session_id=? AND j.owner_user_id=? AND j.status='completed' AND j.kind='multimodal'
             ORDER BY j.created_at DESC LIMIT 1""", (session_id, owner)).fetchone()
         if completed:
             snapshot = json.loads(completed["inputs_json"])
-            if (snapshot.get("session_id") != session_id or snapshot.get("participant_id") != session["participant_id"]
-                    or (snapshot.get("cognitive_pdf_reference") or {}).get("source_id") != source_id):
-                raise HTTPException(404, "This compatible cognitive PDF is unavailable.")
+            if (snapshot.get("cognitive_pdf_reference") or {}).get("source_id") != source_id:
+                raise HTTPException(404, missing)
+            _, pdf = associated_cognitive_document(conn, completed["report_id"], owner, prepare=True)
         else:
             _, sources, _, _ = scientific_inputs(conn, session)
-            if not any(s["source_id"] == source_id and (s["issued_pdf_sha256"] or s.get("pdf_available")) for s in sources):
-                raise HTTPException(404, "This compatible cognitive PDF is unavailable.")
-        if source_id.startswith(PREFIX):
-            pdf = stored_browser_pdf(conn, owner, source_id.removeprefix(PREFIX))
-        else:
-            saved = conn.execute("""SELECT issued_pdf,issued_pdf_sha256 FROM amfn_behavior_sources
-                WHERE source_id=? AND owner_user_id=?""", (source_id, owner)).fetchone()
-            pdf = saved["issued_pdf"] if saved else None
-            if pdf is not None:
-                claims = read_claims(pdf, retained=bool(completed))
-                if (hashlib.sha256(pdf).hexdigest() != saved["issued_pdf_sha256"] or not claims
-                        or claims.get("owner_user_id") != owner
-                        or claims.get("audience") != os.getenv("ATTENDX_MODEL3_AUDIENCE")):
-                    raise HTTPException(404, "This compatible cognitive PDF is unavailable.")
+            source = next((row for row in sources if row["source_id"] == source_id), None)
+            if (not source or not (source["issued_pdf_sha256"] or source.get("pdf_available"))
+                    or not (source.get("fresh") or source.get("selected") or history_items(conn, session, [source], []))):
+                raise HTTPException(404, missing)
+            if source.get("source_kind") == "browser":
+                attempt = source["attempt_id"]
+                pdf = stored_browser_pdf(conn, owner, attempt)
+                if pdf is None:
+                    pdf = saved_cognitive_pdf(conn, source["origin_id"], owner, attempt_id=attempt)
+            else:
+                saved = conn.execute("""SELECT issued_pdf,issued_pdf_sha256 FROM amfn_behavior_sources
+                    WHERE source_id=? AND owner_user_id=?""", (source_id, owner)).fetchone()
+                pdf = saved["issued_pdf"] if saved else None
+                if pdf is not None and hashlib.sha256(pdf).hexdigest() != saved["issued_pdf_sha256"]:
+                    raise HTTPException(404, missing)
         if pdf is None:
-            raise HTTPException(404, "This compatible cognitive PDF is unavailable.")
+            raise HTTPException(404, missing)
     return Response(pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": 'attachment; filename="AttenDx-verified-cognitive-source.pdf"'})
+                    headers=pdf_headers("AttenDx-cognitive-report.pdf", preview))

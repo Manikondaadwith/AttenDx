@@ -27,14 +27,14 @@ function Influence({data}) {
   </article>;
 }
 
-export default function Model3Results({item,download,downloading,downloadError,preview=false,loader,onBack,downloadCognitive}) {
+export default function Model3Results({item,download,downloading,downloadError,preview=false,loader,onBack,downloadCognitive,cognitiveDownloading=false,downloadPending=false,showMissingCognitive=false}) {
   // ATTENDX_REVIEWER_DEMO_V1
   const report=item.report, id=item.report_id||item.id;
   const experimental=report.experimental_demo===true;
   return <div className="m3-report">
     {preview&&<div className="m3-preview" role="status">Development preview · Illustrative measurements and model output</div>}
     <header className="m3-page-head"><div><p className="m3-kicker">AttenDx research report</p><h1>Analysis results</h1><p>{item.assessment_id} · {new Date(item.created_at).toLocaleDateString()}</p></div>
-      <button className="secondary-button" disabled={downloading} onClick={download}><Download size={16}/>{downloading?"Preparing…":preview?"Print preview PDF":"Download PDF"}</button></header>
+      <button className="secondary-button" disabled={downloading || downloadPending} onClick={download}><Download size={16}/>{downloading?"Preparing…":preview?"Print preview PDF":"Download multimodal PDF"}</button></header>
     {downloadError&&<p role="alert">{downloadError}</p>}
     <nav className="m3-nav" aria-label="Report sections">{["Overview","EEG","MRI","Cognition"].map(name=><a key={name} href={`#m3-${name.toLowerCase()}`}>{name}</a>)}</nav>
     <section className="m3-section" id="m3-overview">
@@ -53,7 +53,7 @@ export default function Model3Results({item,download,downloading,downloadError,p
     <section className="m3-section" id="m3-cognition"><h2>Cognitive performance</h2>
       {report.behavior_score_provenance?.kind === "owner_attested_unverified" && <p className="m3-caption">{report.cognition?.provenance}</p>}
       <Cognitive cognition={report.cognition}/>
-      {downloadCognitive&&<button className="secondary-button" onClick={downloadCognitive}>Download cognitive PDF</button>}
+      {downloadCognitive ? <button className="secondary-button" disabled={downloadPending} onClick={downloadCognitive}><Download size={16}/>{cognitiveDownloading ? "Preparing cognitive PDF…" : "Download cognitive PDF"}</button> : showMissingCognitive && <p className="m3-caption">No cognitive PDF is available for this saved report.</p>}
     </section>
     {onBack&&<button className="secondary-button" onClick={onBack}>Analysis history</button>}
   </div>;

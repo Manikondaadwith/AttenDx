@@ -78,6 +78,13 @@ class PdfDeliveryTests(unittest.TestCase):
             report = "/api/reports/test/pdf"
             cognitive = "/api/assessment-sessions/test/cognitive-pdf"
             self.assertEqual(policy.match_route("GET", report, QueryParams("preview=true")), (0, "pdf"))
+            associated = "/api/reports/test/cognitive-pdf"
+            start = "/api/analysis-sessions/test"
+            self.assertEqual(policy.match_route("GET", associated, QueryParams("preview=true")), (0, "pdf"))
+            self.assertIsNone(policy.match_route("GET", associated, QueryParams("attempt=another")))
+            self.assertIsNone(policy.match_route("POST", associated, QueryParams()))
+            self.assertEqual(policy.match_route("POST", start, QueryParams("expected_source=browser-proxy-test")), (0, "json"))
+            self.assertIsNone(policy.match_route("POST", start, QueryParams("expected_source=x&expected_source=y")))
             self.assertEqual(policy.match_route("GET", cognitive, QueryParams("preview=true&attempt=run-1")), (0, "pdf"))
             self.assertEqual(policy.match_route("GET", "/api/assessment-sessions/test", QueryParams("attempt=run-1")), (0, "json"))
             for url, query in ((report, "attempt=run-1"), (report,"preview=1"), (report,"preview=true&preview=true"),

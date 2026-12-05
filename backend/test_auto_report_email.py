@@ -49,7 +49,8 @@ class AutoReportEmailTests(unittest.TestCase):
             msg=send.call_args.args[0];self.assertEqual(msg['To'],'owner@example.invalid');self.assertEqual(list(msg.iter_attachments()),[])
             plain=msg.get_body(('plain',)).get_content()
             self.assertIn(f'View Report: https://example.invalid/?cognitive-report={sid}&attempt=test-{sid}',plain)
-            self.assertIn(f'Download PDF: https://example.invalid/?cognitive-report={sid}&attempt=test-{sid}&download=pdf',plain)
+            self.assertNotIn('Download PDF',plain)
+            self.assertNotIn('download=pdf',plain)
     def test_permission_recheck(self):
         sid=self.finish_cognitive()
         with closing(auth.db()) as c,c:c.execute("UPDATE assessment_sessions SET consent_data_json='{}' WHERE session_id=?",(sid,))
@@ -113,15 +114,16 @@ class AutoReportEmailTests(unittest.TestCase):
             send.assert_called_once()
             msg=send.call_args.args[0]
             self.assertEqual(list(msg.iter_attachments()),[])
-            self.assertIn(f'/?cognitive-report={sid}&attempt=test-{sid}&download=pdf',msg.get_body(('plain',)).get_content())
+            text=msg.get_body(('plain',)).get_content()
+            self.assertIn(f'View Report: https://example.invalid/?cognitive-report={sid}&attempt=test-{sid}',text)
+            self.assertNotIn('download=pdf',text)
         with closing(auth.db()) as c:
             self.assertEqual(tuple(c.execute("SELECT email_status,email_delivery FROM report_jobs").fetchone()),('sent','secure_link'))
 
-    def test_multimodal_message_has_distinct_protected_links_and_optional_pdf(self):
+    def test_multimodal_message_has_one_protected_link_and_optional_pdf(self):
         from html import unescape
         report_id='report-fixture'
         report_href=f'https://example.invalid/?analysis-report={report_id}'
-        download_href=report_href+'&download=pdf'
         for pdf in (None,b'%PDF-1.4 synthetic fixture'):
             with self.subTest(attachment=bool(pdf)):
                 message=report_jobs.report_email('owner@example.invalid',report_id,pdf)
@@ -129,10 +131,14 @@ class AutoReportEmailTests(unittest.TestCase):
                 self.assertEqual(message['To'],'owner@example.invalid')
                 plain=message.get_body(('plain',)).get_content()
                 self.assertIn(f'View Report: {report_href}',plain)
-                self.assertIn(f'Download PDF: {download_href}',plain)
+                self.assertNotIn('Download PDF',plain)
+                self.assertNotIn('download=pdf',plain)
+                self.assertEqual(plain.count(report_href),1)
                 html=unescape(message.get_body(('html',)).get_content())
                 self.assertIn(f'href="{report_href}"',html)
-                self.assertIn(f'href="{download_href}"',html)
+                self.assertEqual(html.count('href="'),1)
+                self.assertNotIn("Download PDF",html)
+                self.assertNotIn("download=pdf",html)
                 attachments=list(message.iter_attachments())
                 self.assertEqual(len(attachments),int(pdf is not None))
                 if pdf is not None:

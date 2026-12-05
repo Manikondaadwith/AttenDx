@@ -1,24 +1,11 @@
-import { getLinkedReportPdf } from "../services/reportLinks.js";
+import { useReportDownload } from "../services/useReportDownload.js";
 import Model3Results from "./Model3Results.jsx";
-import { downloadVerifiedCognitivePdf } from "../services/participantRepository.js";
 import { useEffect, useMemo, useState } from "react";
 import { Activity, ArrowLeft, Brain, Download, FileText, Printer, Mail } from "lucide-react";
 import { SliceCanvas } from "../components/ReportIllustrations.jsx";
 import { ResearchEvidence } from "./EvidenceBrief.jsx";
 import "./report.css";
 import { getAnalysisJob, getAnalysisReport, cachedAnalysisReport } from "../services/participantRepository.js";
-
-export async function downloadSavedReport(item) {
-  const reportId = item.report_id || item.id;
-  const url = URL.createObjectURL(await getLinkedReportPdf("multimodal", reportId));
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `AttenDx-${reportId}.pdf`;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-}
 
 export function EEGTimeline({ trace, timelineNote }) {
   const [viewMode, setViewMode] = useState("timeline");
@@ -133,16 +120,10 @@ function AcquiredData({ report }) {
 
 export default function Analysis({ reportId, onOpenSession, onBack, onReportLoaded, onSessionExpired }) {
   const [item, setItem] = useState(()=>cachedAnalysisReport(reportId));
-  const [downloading, setDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState("");
-  async function download() {
-    if (!item || downloading) return;
-    setDownloading(true);
-    setDownloadError("");
-    try { await downloadSavedReport(item); }
-    catch (reason) { if (reason.status === 401) onSessionExpired?.(); else setDownloadError(reason.message || "Could not download this PDF."); }
-    finally { setDownloading(false); }
-  }
+  const documents = useReportDownload(reportId, onSessionExpired);
+  const downloading = documents.pending?.kind === "multimodal";
+  const download = () => documents.download("multimodal", reportId);
+  const downloadError = documents.error;
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -193,16 +174,19 @@ export default function Analysis({ reportId, onOpenSession, onBack, onReportLoad
   const report = item.report || {};
   const date = new Date(item.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   const emailStatus = emailStatusLabel(item.email_status);
-  // The detailed Model 3 results presentation is a separate feature.
+  const hasAssociatedCognitive = item.cognitive_pdf_available === true;
+  const associatedButton = hasAssociatedCognitive ? () => documents.download("associated-cognitive", reportId) : undefined;
+  const cognitiveDownloading = documents.pending?.kind === "associated-cognitive";
   if (report.report_type === "amfn_model3") return <Model3Results item={item} download={download}
     downloading={downloading} downloadError={downloadError} onBack={goBack}
-    downloadCognitive={report.cognitive_pdf_reference?.source_id ? ()=>downloadVerifiedCognitivePdf(item.assessment_id,report.cognitive_pdf_reference.source_id).catch(reason=>setDownloadError(reason.message)) : undefined}/>;
+    downloadCognitive={associatedButton} cognitiveDownloading={cognitiveDownloading}
+    downloadPending={Boolean(documents.pending)} showMissingCognitive={!hasAssociatedCognitive}/>;
   return <div className="page-content exploratory-analysis-page rv-page">
     <header className="rv-cover">
       <div className="rv-cover-copy"><p className="rv-date">Research use only · {date}</p><h2>Session evidence</h2><p>Descriptive measurements · Inference unavailable</p>
         <p className="rv-ids">Participant {item.participant_id} <span>·</span> Session {item.assessment_id}</p>
       </div>
-      <div className="rv-exports"><button className="secondary-button" onClick={download} disabled={downloading}><Download size={15}/> {downloading ? "Preparing PDF…" : "Download PDF"}</button><button className="secondary-button" onClick={() => window.print()}><Printer size={15}/> Print page</button></div>
+      <div className="rv-exports"><button className="secondary-button" onClick={download} disabled={Boolean(documents.pending)}><Download size={15}/> {downloading ? "Preparing PDF…" : "Download PDF"}</button><button className="secondary-button" onClick={() => window.print()}><Printer size={15}/> Print page</button></div>
     </header>
     {downloadError && <p className="upload-error" role="alert">{downloadError}</p>}
     <div className="rv-filebar" aria-label="Assessment inputs">
@@ -221,6 +205,7 @@ export default function Analysis({ reportId, onOpenSession, onBack, onReportLoad
     </section>
     <AcquiredData report={report}/>
     <BehavioralReport behavioral={report.behavioral}/>
+    {associatedButton ? <button className="secondary-button" disabled={Boolean(documents.pending)} onClick={associatedButton}><Download size={15}/> {cognitiveDownloading ? "Preparing cognitive PDF…" : "Download cognitive PDF"}</button> : <p>No cognitive PDF is available for this saved report.</p>}
     <details className="rv-source ev-details"><summary>How to read the evidence</summary><p>The EEG view displays samples or an amplitude envelope from one channel. MRI slices show grayscale image intensity. Focus and Rule Shift describe responses during the browser tasks. Verified HBN SAAT and NIH measures are required for the frozen behavioral classifiers.</p></details>
     <details className="rv-source ev-details"><summary>Frozen HBN research and architecture</summary><ResearchEvidence/></details>
     {goBack && <button className="secondary-button analysis-back-button" onClick={goBack}><ArrowLeft size={15}/>{returnText}</button>}

@@ -119,7 +119,10 @@ export const saveMultimodalDetails = (id, body) => {
 export const saveReportDelivery = (id, mode) => request(`${multimodalPath(id)}/delivery`, { method: "PUT", body: JSON.stringify({ mode }) });
 export const abandonMultimodal = id => {invalidateMultimodal(id);return request(`${multimodalPath(id)}/abandon`, { method: "POST" });};
 export const retryMultimodalEmail = id => request(`${multimodalPath(id)}/retry-email`, { method: "POST" });
-export const beginMultimodal = id => request(`/api/analysis-sessions/${encodeURIComponent(id)}`, { method: "POST" });
+export const beginMultimodal = (id, {expectedSource, signal} = {}) => request(
+  `/api/analysis-sessions/${encodeURIComponent(id)}${expectedSource ? `?expected_source=${encodeURIComponent(expectedSource)}` : ""}`,
+  { method: "POST", signal },
+);
 
 export const saveFocusAttempt = (record, keepalive = false) => request("/api/behavioral-sessions", {
   method: "POST", body: JSON.stringify(record), keepalive,
@@ -138,27 +141,76 @@ export const updateFocusCheckpoint = (id, body, keepalive=false) => request(`${c
 });
 export const discardFocusCheckpoint = (id, revision) => request(`${checkpointPath}/${id}?revision=${revision}`, {method:"DELETE"});
 
-export async function verifyCognitivePdf(id, file) {
+export async function verifyCognitivePdf(id, file, {signal, onPhase = () => {}} = {}) {
+  const abortError = () => signal?.reason || new DOMException("Selection cancelled", "AbortError");
+  if (signal?.aborted) throw abortError();
+  onPhase("reading");
   if (file.size > 2 * 1024 * 1024) throw new Error("Choose a cognitive PDF no larger than 2 MB.");
+  if (!file.name.toLowerCase().endsWith(".pdf") || await file.slice(0, 5).text() !== "%PDF-") {
+    throw new Error("Choose a valid AttenDx PDF.");
+  }
   const pdf = await new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result.split(",", 2)[1]);
-    reader.onerror = () => reject(new Error("Could not read this PDF."));
+    const abort = () => reader.abort();
+    const release = () => signal?.removeEventListener("abort", abort);
+    if (signal?.aborted) { reject(abortError()); return; }
+    signal?.addEventListener("abort", abort, {once:true});
+    reader.onload = () => { release(); resolve(reader.result.split(",", 2)[1]); };
+    reader.onerror = () => { release(); reject(new Error("Could not read this PDF.")); };
+    reader.onabort = () => { release(); reject(abortError()); };
     reader.readAsDataURL(file);
   });
-  return request(multimodalPath(id)+"/cognitive-pdf-import", {
-    method:"POST", body:JSON.stringify({pdf_base64:pdf}),
+  if (signal?.aborted) throw abortError();
+  const token = localStorage.getItem("attendx-auth-token");
+  if (!token) throw Object.assign(new Error("Sign in to use this cognitive PDF."), {status:401});
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const abort = () => xhr.abort();
+    const release = () => signal?.removeEventListener("abort", abort);
+    if (signal?.aborted) { reject(abortError()); return; }
+    xhr.open("POST", pilotAssessmentUrl(multimodalPath(id) + "/cognitive-pdf-import"));
+    xhr.timeout = 60_000;
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.setRequestHeader("Content-Type", "application/json");
+    xhr.upload.onload = () => onPhase("verifying");
+    xhr.onload = () => {
+      release();
+      if (signal?.aborted || token !== localStorage.getItem("attendx-auth-token")) { reject(abortError()); return; }
+      let data;
+      try { data = JSON.parse(xhr.responseText); }
+      catch { reject(Object.assign(new Error("The verification service returned an invalid response."), {status:xhr.status})); return; }
+      if (xhr.status < 200 || xhr.status >= 300) {
+        const detail = typeof data?.detail === "string" ? data.detail : data?.detail?.message;
+        reject(Object.assign(new Error(detail || "Could not verify this PDF."), {status:xhr.status}));
+        return;
+      }
+      resolve(data);
+    };
+    xhr.onerror = () => { release(); reject(new Error("Could not reach the verification service. Check your connection and try again.")); };
+    xhr.ontimeout = () => { release(); reject(new DOMException("Verification timed out", "TimeoutError")); };
+    xhr.onabort = () => { release(); reject(abortError()); };
+    signal?.addEventListener("abort", abort, {once:true});
+    onPhase("uploading");
+    try { xhr.send(JSON.stringify({pdf_base64:pdf})); }
+    catch (error) { release(); reject(error); }
   });
 }
 
-export const selectCognitiveHistory = (id, source) =>
-  request(multimodalPath(id)+"/cognitive-history/"+encodeURIComponent(source), { method:"POST" });
+export const selectCognitiveHistory = (id, source, {signal} = {}) =>
+  request(multimodalPath(id)+"/cognitive-history/"+encodeURIComponent(source), { method:"POST", signal:signal || AbortSignal.timeout(60_000) });
 
-export async function downloadVerifiedCognitivePdf(id, source) {
+export async function downloadVerifiedCognitivePdf(id, source, {signal, shouldDownload = () => true} = {}) {
   const url = multimodalPath(id)+"/cognitive-history/"+encodeURIComponent(source)+"/pdf";
-  const response = await fetch(pilotAssessmentUrl(url),{headers:{Authorization:`Bearer ${localStorage.getItem("attendx-auth-token")}`}});
-  if (!response.ok) throw new Error("The verified cognitive PDF is unavailable.");
-  return downloadCognitiveReport(id, await response.blob());
+  const token = localStorage.getItem("attendx-auth-token");
+  if (!token) throw Object.assign(new Error("Sign in to download this PDF."), {status:401});
+  const response = await fetch(pilotAssessmentUrl(url), {
+    signal:signal || AbortSignal.timeout(30_000), redirect:"error", headers:{Authorization:`Bearer ${token}`},
+  });
+  if (!response.ok) throw Object.assign(new Error("The verified cognitive PDF is unavailable."), {status:response.status});
+  if (!/^application\/pdf(?:\s*;|$)/i.test(response.headers.get("content-type") || "")) throw new Error("The service did not return a cognitive PDF.");
+  const file = await response.blob();
+  if (!shouldDownload() || signal?.aborted || token !== localStorage.getItem("attendx-auth-token")) return;
+  return downloadCognitiveReport(id, file);
 }
 
 // Share immutable visual summaries between the report and its local explanation.
