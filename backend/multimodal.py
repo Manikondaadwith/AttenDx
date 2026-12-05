@@ -11,7 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from auth import db
 from participants import current_user, session_summary
-from report_jobs import attachments_allowed, complete_tasks, public_app_url
+from mail_delivery import email_preference_enabled
+from report_jobs import complete_tasks, multimodal_attachment_eligible, public_app_url
 from model3_intake import COGNITION_BLOCKER, recording_assets, scientific_inputs, select_source
 from cognitive_reuse import PREFIX, decode_pdf, grant_browser_source, stored_browser_pdf, verify_browser_pdf, legacy_candidates, attest_legacy, CONFIRM_PREFIX
 from compatible_pdf import attach_signed_pdf
@@ -147,7 +148,10 @@ def collection(conn, session, owner):
             conn, session, row, recording_assets(conn, session))),
         "history_reason": HISTORY_BLOCKER,
         "email_delivery": row["email_delivery"] if row else "disabled",
-        "email_attachment_available": attachments_allowed(),
+        "email_attachment_available": bool(row and row["email_delivery"] != "disabled"
+            and session["consent_status"] == "acknowledged"
+            and multimodal_attachment_eligible(row["subject"], row["age"],
+                opted_in=email_preference_enabled(session["consent_data_json"]))),
         "email_available": bool(public_app_url()),
         "verified_email": conn.execute("SELECT email FROM users WHERE user_id=? AND email_verified=1", (owner,)).fetchone()["email"],
         "can_begin": not blockers and session["status"] not in ("cancelled", "completed"),
@@ -180,7 +184,7 @@ def save_details(session_id: str, body: Details, authorization: str | None = Hea
         # Authorized assessments can receive an account-protected report link.
         mode = "disabled"
         if body.auto_report_email and public_app_url():
-            mode = "pdf_attachment" if body.subject == "self" and body.age >= 18 and attachments_allowed() else "secure_link"
+            mode = "pdf_attachment" if multimodal_attachment_eligible(body.subject, body.age) else "secure_link"
         conn.execute("""INSERT INTO multimodal_intake(session_id,subject,age,sex_male,use,email_delivery)
             VALUES (?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET subject=excluded.subject,age=excluded.age,
             sex_male=excluded.sex_male,use=excluded.use,
@@ -200,11 +204,14 @@ def save_delivery(session_id: str, body: Delivery, authorization: str | None = H
         conn.execute("BEGIN IMMEDIATE")
         session = owned_session(conn, session_id, owner)
         ensure_editable(conn, session)
-        if body.mode != "disabled" and not public_app_url():
-            raise HTTPException(409, "Secure report links are unavailable in this installation.")
+        if body.mode != "disabled":
+            if not public_app_url():
+                raise HTTPException(409, "Secure report links are unavailable in this installation.")
+            if session["consent_status"] != "acknowledged" or not email_preference_enabled(session["consent_data_json"]):
+                raise HTTPException(409, "Report email is not enabled for this assessment.")
         if body.mode == "pdf_attachment":
             details = intake(conn, session_id)
-            if not attachments_allowed() or not details or details["subject"] != "self" or details["age"] < 18:
+            if not details or not multimodal_attachment_eligible(details["subject"], details["age"]):
                 raise HTTPException(409, "Use a secure report link for this assessment.")
         if not conn.execute("UPDATE multimodal_intake SET email_delivery=? WHERE session_id=?", (body.mode, session_id)).rowcount:
             raise HTTPException(409, "Save the analysis details first.")
@@ -306,6 +313,8 @@ def verify_cognitive_report(session_id: str, file: UploadFile, authorization: st
 
 
 def match_cognitive_pdf(session_id, owner, pdf):
+    from pdf_delivery import cognitive_presentations
+
     digest = hashlib.sha256(pdf).hexdigest()
     with closing(db()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -326,21 +335,22 @@ def match_cognitive_pdf(session_id, owner, pdf):
             AND s.owner_user_id=? AND b.participant_id=s.participant_id
             AND s.consent_status='acknowledged' AND b.status='completed'
             AND b.cognitive_pdf=?""", (owner, owner, pdf)).fetchone()
+        for legacy in legacy_candidates(conn,session,intake(conn,session_id),recording_assets(conn,session)):
+            attempt = legacy["session_id"]
+            canonical = stored_browser_pdf(conn, owner, attempt)
+            if (canonical == pdf or pdf in cognitive_presentations(conn, owner, attempt)):
+                return {"compatible":False,"confirmation_source":CONFIRM_PREFIX+attempt,"reason":"Confirm the original age and subject before reusing this report."}
         if not row:
             raise HTTPException(422, "This report could not be verified for the current analysis.")
         if not complete_tasks(json.loads(row["payload_json"]), row["task_version"]):
             raise HTTPException(422, "This assessment is incomplete.")
-        for legacy in legacy_candidates(conn,session,intake(conn,session_id),recording_assets(conn,session)):
-            canonical=stored_browser_pdf(conn,owner,legacy['session_id'])
-            if canonical and canonical==pdf:
-                return {"compatible":False,"confirmation_source":CONFIRM_PREFIX+legacy['session_id'],"reason":"Confirm the original age and subject before reusing this report."}
         return {"compatible": False, "reason": "Report verified but not compatible with the current participant, age or task protocol. Select a matching assessment or complete a new one."}
 
 
 @router.get("/{session_id}/cognitive-history/{source_id}/pdf")
 def download_source_report(session_id: str, source_id: str, authorization: str | None = Header(default=None),
                            preview: bool = False):
-    from pdf_delivery import associated_cognitive_document, pdf_headers, saved_cognitive_pdf
+    from pdf_delivery import associated_cognitive_document, pdf_headers, saved_cognitive_pdf, signed_history_cognitive_pdf
     owner = current_user(authorization)["user_id"]
     missing = "This compatible cognitive PDF is unavailable."
     with closing(db()) as conn:
@@ -363,16 +373,9 @@ def download_source_report(session_id: str, source_id: str, authorization: str |
                     or not (source.get("fresh") or source.get("selected") or history_items(conn, session, [source], []))):
                 raise HTTPException(404, missing)
             if source.get("source_kind") == "browser":
-                attempt = source["attempt_id"]
-                pdf = stored_browser_pdf(conn, owner, attempt)
-                if pdf is None:
-                    pdf = saved_cognitive_pdf(conn, source["origin_id"], owner, attempt_id=attempt)
+                pdf = saved_cognitive_pdf(conn, source["origin_id"], owner, attempt_id=source["attempt_id"])
             else:
-                saved = conn.execute("""SELECT issued_pdf,issued_pdf_sha256 FROM amfn_behavior_sources
-                    WHERE source_id=? AND owner_user_id=?""", (source_id, owner)).fetchone()
-                pdf = saved["issued_pdf"] if saved else None
-                if pdf is not None and hashlib.sha256(pdf).hexdigest() != saved["issued_pdf_sha256"]:
-                    raise HTTPException(404, missing)
+                pdf = signed_history_cognitive_pdf(conn, session, owner, source)
         if pdf is None:
             raise HTTPException(404, missing)
     return Response(pdf, media_type="application/pdf",

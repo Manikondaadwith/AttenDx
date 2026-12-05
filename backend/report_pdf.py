@@ -1,12 +1,16 @@
 """Read-only presentation of saved AttenDx assessments. No scientific processing."""
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from functools import lru_cache
 from io import BytesIO
 import json
 import math
+import re
 from pathlib import Path
+from statistics import median, stdev
 from xml.sax.saxutils import escape
 
 import reportlab
+from PIL import Image
 from reportlab.graphics.shapes import Drawing, Line, PolyLine, String
 from reportlab.lib.colors import HexColor
 from reportlab.lib.utils import ImageReader
@@ -149,6 +153,178 @@ def _standalone_attention(behavior):
     ]
     return _paired_rows(fields, left, right)
 
+
+
+def _browser_attention(behavior):
+    conditions = _mapping(_mapping(behavior.get("saat")).get("conditions"))
+
+    def adapt(value):
+        item = _mapping(value)
+        return {"hit_rate": item.get("hitRate"), "hits": item.get("hits"), "targets": item.get("targets"),
+                "misses": item.get("omissions"), "false_alarms": item.get("falseAlarms"),
+                "false_alarm_rate": item.get("falseAlarmRate"), "correct_rejections": item.get("correctRejections"),
+                "median_rt": item.get("medianReactionTimeMs"), "rt_sd": item.get("reactionTimeStandardDeviationMs"),
+                "d_prime": _mapping(item.get("signalDetection")).get("dPrime"), "trials": item.get("validTrials")}
+
+    return [adapt(conditions.get(key)) for key in ("sustained_attention", "inhibitory_control")]
+
+
+def _imported_attention(record):
+    def adapt(trials):
+        if not isinstance(trials, list) or not trials:
+            return {}
+        outcomes = [trial.get("outcome") for trial in trials]
+        hits, misses, false_alarms, correct_rejections = (
+            outcomes.count(name) for name in ("hit", "miss", "false alarm", "correct rejection"))
+        targets, non_targets = hits + misses, false_alarms + correct_rejections
+        # Same positive hit times used by the existing saved-report summary.
+        # These descriptive counts/variability are not fed back into the model.
+        times = [trial["rt"] for trial in trials if trial.get("outcome") == "hit"
+                 and _number(trial.get("rt")) and trial["rt"] > 0]
+        return {"hit_rate": hits / targets if targets else None, "hits": hits, "targets": targets,
+                "misses": misses, "false_alarms": false_alarms, "correct_rejections": correct_rejections,
+                "false_alarm_rate": false_alarms / non_targets if non_targets else None,
+                "median_rt": median(times) if times else None,
+                "rt_sd": stdev(times) if len(times) > 1 else None, "trials": len(trials)}
+
+    return [adapt(record.get(key)) for key in ("sustained", "impulsive")]
+
+
+def _cognitive_attention_rows(groups, unit):
+    def counts(item):
+        hits, targets = _numeric(item.get("hits"), 0), _numeric(item.get("targets"), 0)
+        if hits is not None and targets is not None:
+            return f"{hits} / {targets}"
+        return None
+
+    def timing(item, key):
+        return _numeric(item.get(key), 0 if unit == "ms" else 1, suffix=f" {unit}" if unit else "")
+
+    fields = [
+        ("Target Detection Rate", lambda item: _numeric(item.get("hit_rate"), 1, 100, "%")),
+        ("Hits / Targets", counts),
+        ("Missed Targets", lambda item: _numeric(item.get("misses"), 0)),
+        ("False Alarms", lambda item: _numeric(item.get("false_alarms"), 0)),
+        ("False Alarm Rate", lambda item: _numeric(item.get("false_alarm_rate"), 1, 100, "%")),
+        ("Correct Rejections", lambda item: _numeric(item.get("correct_rejections"), 0)),
+        ("Median Hit Reaction Time", lambda item: timing(item, "median_rt")),
+        ("Reaction-Time Variability (SD)", lambda item: timing(item, "rt_sd")),
+        ("Sensitivity (d-prime)", lambda item: _numeric(item.get("d_prime"), 2)),
+        ("Recorded Trials", lambda item: _numeric(item.get("trials"), 0)),
+    ]
+    note = ("Imported reaction times are shown in source units; the unit was not verified."
+            if not unit and any(_number(item.get(key)) for item in groups for key in ("median_rt", "rt_sd")) else None)
+    return _paired_rows(fields, *groups), note
+
+
+def _recorded_date(value):
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        if len(value) == 10:
+            return date.fromisoformat(value).isoformat()
+        parsed = datetime.fromisoformat(value)
+        if parsed.utcoffset() is not None:
+            parsed = parsed.astimezone(timezone.utc)
+        return parsed.date().isoformat()
+    except ValueError:
+        return None
+
+
+def _cognitive_story(report, created_at, report_id, style):
+    heading, table, note = (style[key] for key in ("heading", "table", "note"))
+    presentation = _mapping(report.get("cognitive_presentation"))
+    behavior = _mapping(report.get("behavioral"))
+    record = _mapping(presentation.get("verified_import"))
+    age = presentation.get("age")
+    sex = presentation.get("sex_male")
+    # New AttenDx accounts use PT-prefixed pseudonyms. Do not print the names
+    # or raw dataset identifiers that may exist on older research records.
+    participant_id = _present(presentation.get("participant_id"))
+    if not participant_id or not re.fullmatch(r"PT-[A-Za-z0-9]{1,32}", participant_id):
+        participant_id = None
+    assessment_id = report.get("session_id")
+    info = _present_rows((
+        ("Participant", participant_id), ("Assessment ID", assessment_id),
+        ("Report ID", report_id if report_id != assessment_id else None),
+        ("Age (completed years)", math.floor(age) if _number(age) and 0 <= age <= 120 else None),
+        ("Sex", ("Male" if sex == 1 else "Female") if type(sex) is int and sex in (0, 1) else None),
+        ("Report Generation Date", _recorded_date(created_at)),
+        ("Cognitive Assessment Date", _recorded_date(presentation.get("assessment_date"))),
+    ))
+    story = [style["title"]("Cognitive Assessment")]
+    if info:
+        story.append(table(info))
+    if record:
+        provenance = _mapping(record.get("score_provenance"))
+        kind = provenance.get("kind", "original_hbn_nih7")
+        source = ("estimated" if kind == "estimated_from_original_computed_scores"
+                  else "original" if kind == "original_hbn_nih7" else None)
+        values = _mapping(provenance.get("computed"))
+        tasks = {}
+        for key, score_key, computed_key in (("focus", "NIH7_Flanker", "flanker"),
+                                             ("flexibility", "NIH7_Card", "card_sort")):
+            score = record.get(score_key)
+            rows = [("Standardized Score", score)] if source == "original" else []
+            if source == "estimated":
+                rows.extend((("Recorded Computed Score", values.get(computed_key)),
+                             ("Experimental Score Estimate", score)))
+            tasks[key] = _present_rows(rows)
+        groups, unit = _imported_attention(record), None
+        notes = [NOTES[source] if source else "Verified imported cognitive measurements were used."]
+        if provenance.get("visit_verified") is False:
+            notes.append("The cognitive assessment date, age at acquisition, and same-visit association were not verified.")
+    else:
+        groups, unit = _browser_attention(behavior), "ms"
+        tasks = {key: [] for key in TASKS}
+        for task in behavior.get("tasks") or ():
+            if isinstance(task, dict):
+                for key, title in TASKS.items():
+                    if _task_title(task) == title:
+                        tasks[key] = _task_rows(task)
+        estimates = _mapping(presentation.get("browser_estimates"))
+        for key, metric in (("focus", "flanker"), ("flexibility", "card_sort")):
+            if _number(estimate := estimates.get(metric)):
+                tasks[key].append(("Experimental Browser Score Estimate", _numeric(estimate, 2)))
+        notes = [NOTES["browser"]]
+        quality = _mapping(behavior.get("quality"))
+        quality_rows = _present_rows((("Valid Trials", _numeric(quality.get("valid_trials"), 0)),
+                                      ("Interrupted Trials", _numeric(quality.get("interrupted_trials"), 0))))
+        if quality_rows:
+            notes.append("Session timing: " + "; ".join(f"{label.lower()} {value}" for label, value in quality_rows) + ".")
+    attention, unit_note = _cognitive_attention_rows(groups, unit)
+    if attention:
+        story += [heading("Attention Performance"),
+                  table([("Measure", "Sustained Attention", "Impulse Control"), *attention], header=True)]
+        if unit_note:
+            story.append(note(unit_note))
+    task_sections = [(title, tasks[key]) for key, title in TASKS.items() if tasks[key]]
+    if len(task_sections) == 2:
+        column = (WIDTH - 12) / 2
+        cells = [[heading(title), table(rows, widths=(column - 58, 58))] for title, rows in task_sections]
+        grid = Table([[cells[0], "", cells[1]]], colWidths=[column, 12, column], hAlign="LEFT")
+        grid.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                  ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                                  ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                                  ("TOPPADDING", (0, 0), (-1, -1), 8),
+                                  ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
+        story.append(grid)
+    elif task_sections:
+        task_title, rows = task_sections[0]
+        story += [heading(task_title), table(rows)]
+    story += [heading("About This Assessment"), *[note(text) for text in notes],
+              note("This cognitive report does not include an ADHD classification and is not a clinical diagnosis.")]
+    return story
+
+
+def render_imported_cognitive_pdf(report_id, analysis_id, record, generated_at, *,
+                                  participant_id=None, sex_male=None, assessment_date=None):
+    """Present recorded measurements already verified by the delivery layer."""
+    return render_pdf({"report_type": "cognitive", "session_id": analysis_id,
+                       "cognitive_presentation": {"verified_import": record, "participant_id": participant_id,
+                                                   "age": record.get("age"), "sex_male": sex_male,
+                                                   "assessment_date": assessment_date}},
+                      generated_at, report_id)
 
 def _saved_task_rows(cognition, key, source, provenance):
     metrics = _mapping(cognition.get(key)).get("metrics")
@@ -318,8 +494,9 @@ def _participant(report):
 def _story_for_report(report, created_at, report_id, folder, style):
     heading, subt, table, box, note = (style[k] for k in ("heading", "subt", "table", "box", "note"))
     model = report.get("report_type") == "amfn_model3"
-    cognitive = report.get("report_type") == "cognitive"
-    title = "Multimodal Assessment" if model else "Cognitive Assessment" if cognitive else "Session Report"
+    if report.get("report_type") == "cognitive":
+        return _cognitive_story(report, created_at, report_id, style)
+    title = "Multimodal Assessment" if model else "Session Report"
     summary = _present_rows((("Report ID", report_id), ("Analysis ID", report.get("session_id")),
                              _completed_at(created_at),
                              ("Participant", _participant(report))))
@@ -438,13 +615,12 @@ def _story_for_report(report, created_at, report_id, folder, style):
     else:
         if summary:
             story.append(table(summary))
-        if not cognitive:
-            inp = []
-            for key, modality in (("eeg", "EEG"), ("mri", "MRI")):
-                data = _mapping(report.get(key))
-                inp.extend(((f"{modality} Recording", data.get("filename")), (f"{modality} File Check", data.get("validation_status"))))
-            if rows := _present_rows(inp):
-                story.append(KeepTogether([heading("Inputs Received"), table(rows)]))
+        inp = []
+        for key, modality in (("eeg", "EEG"), ("mri", "MRI")):
+            data = _mapping(report.get(key))
+            inp.extend(((f"{modality} Recording", data.get("filename")), (f"{modality} File Check", data.get("validation_status"))))
+        if rows := _present_rows(inp):
+            story.append(KeepTogether([heading("Inputs Received"), table(rows)]))
         behavior = _mapping(report.get("behavioral"))
         attention = _standalone_attention(behavior)
         if attention:
@@ -457,12 +633,21 @@ def _story_for_report(report, created_at, report_id, folder, style):
         for task in behavior.get("tasks") or ():
             if isinstance(task, dict) and (rows := _task_rows(task)):
                 story.append(KeepTogether([subt(_task_title(task)), table(rows)]))
-        limits.append("Browser tasks describe performance during this session and do not provide a clinical diagnosis."
-                      if cognitive else "File checks describe input structure and do not establish scientific quality.")
-        if cognitive:
-            limits.append("This standalone assessment does not include an ADHD classification.")
+        limits.append("File checks describe input structure and do not establish scientific quality.")
     story.append(KeepTogether([heading("About This Result"), *[note(s) for s in limits]]))
     return story
+
+
+
+@lru_cache(maxsize=2)
+def _small_logo(logo):
+    """Retain transparency without embedding a 1,300-pixel image at 29 pt."""
+    output = BytesIO()
+    with Image.open(logo) as original:
+        resized = original.convert("RGBA")
+        resized.thumbnail((192, 192), Image.Resampling.LANCZOS)
+        resized.save(output, format="PNG", optimize=True)
+    return output.getvalue(), resized.width, resized.height
 
 
 def render_pdf(report, created_at, report_id, artifact_dir=None):
@@ -475,10 +660,12 @@ def render_pdf(report, created_at, report_id, artifact_dir=None):
     def style(name, size, leading, color=DARK, bold=False, **kw):
         return ParagraphStyle(name, fontName="Report Bold" if bold else "Report Regular",
                               fontSize=size, leading=leading, textColor=color, **kw)
-    body = style("body", 9.3, 13)
-    small = style("note", 8.7, 12, MUTED, spaceAfter=5)
-    title = style("title", 23, 28, DARK, True, spaceAfter=14, keepWithNext=True)
-    h2 = style("section", 14, 18, TEAL, True, spaceBefore=15, spaceAfter=7, keepWithNext=True)
+    cognitive = report.get("report_type") == "cognitive"
+    body = style("body", 9.3, 11.4 if cognitive else 13)
+    small = style("note", 8.7, 11 if cognitive else 12, MUTED, spaceAfter=4 if cognitive else 5)
+    title = style("title", 23, 28, DARK, True, spaceAfter=11 if cognitive else 14, keepWithNext=True)
+    h2 = style("section", 13 if cognitive else 14, 16 if cognitive else 18, TEAL, True,
+               spaceBefore=10 if cognitive else 15, spaceAfter=5 if cognitive else 7, keepWithNext=True)
     h3 = style("label", 10, 14, DARK, True, spaceBefore=7, spaceAfter=5, keepWithNext=True)
     result = style("classification", 16, 20, DARK, True)
     label = style("summary label", 8, 10, TEAL, True, spaceAfter=3, keepWithNext=True)
@@ -487,15 +674,16 @@ def render_pdf(report, created_at, report_id, artifact_dir=None):
     def paragraph(value, s=body):
         return Paragraph(escape(str(value)), s)
 
-    def table(rows, header=False):
-        widths = (211, 146, 146) if len(rows[0]) == 3 else (175, 328)
+    def table(rows, header=False, widths=None):
+        if widths is None:
+            widths = (211, 146, 146) if len(rows[0]) == 3 else (175, 328)
         cells = [[paragraph(x, table_head if header and i == 0 else body) for x in row] for i, row in enumerate(rows)]
         t = Table(cells, colWidths=widths, repeatRows=1 if header else 0, hAlign="LEFT")
         t.setStyle(TableStyle([
             ("ROWBACKGROUNDS", (0, 0), (-1, -1), [HexColor("#f6f9f8"), WHITE]),
             ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 9),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 9), ("TOPPADDING", (0, 0), (-1, -1), 3.4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3.4), ("LINEBELOW", (0, -1), (-1, -1), .55, LINE),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 9), ("TOPPADDING", (0, 0), (-1, -1), 2.4 if cognitive else 3.4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.4 if cognitive else 3.4), ("LINEBELOW", (0, -1), (-1, -1), .55, LINE),
         ]))
         if header:
             t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), PALE), ("LINEBELOW", (0, 0), (-1, 0), .5, LINE)]))
@@ -516,7 +704,13 @@ def render_pdf(report, created_at, report_id, artifact_dir=None):
         relative = Path("public/assets/attendx-logo-symbol.png")
         logo = next((p for p in (folder / relative, folder.parent / relative) if p.is_file()), None)
         if logo:
-            pdf.drawImage(ImageReader(str(logo)), 42, 790, width=29, height=29, mask="auto")
+            if cognitive:
+                png, width, height = _small_logo(logo)
+                drawn_height = 29 * height / width
+                pdf.drawImage(ImageReader(BytesIO(png)), 42, 790 + (29 - drawn_height) / 2,
+                              width=29, height=drawn_height, mask="auto")
+            else:
+                pdf.drawImage(ImageReader(str(logo)), 42, 790, width=29, height=29, mask="auto")
         pdf.setFillColor(DARK)
         pdf.setFont("Report Bold", 18)
         pdf.drawString(80 if logo else 42, 798, "AttenDx")

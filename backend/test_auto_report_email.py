@@ -1,4 +1,7 @@
 from contextlib import closing, ExitStack
+from email import policy
+from email.parser import BytesParser
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -33,7 +36,11 @@ class AutoReportEmailTests(unittest.TestCase):
         pdf=self.client.get('/api/assessment-sessions/'+sid+'/cognitive-pdf',headers=self.headers).content
         with patch.object(cognitive_mail,'send_email') as send:
             self.assertTrue(cognitive_mail.deliver_cognitive_next());self.assertFalse(cognitive_mail.deliver_cognitive_next());send.assert_called_once()
-            msg=send.call_args.args[0];self.assertEqual(msg['To'],'owner@example.invalid');self.assertEqual(list(msg.iter_attachments())[0].get_payload(decode=True),pdf)
+            msg=BytesParser(policy=policy.default).parsebytes(send.call_args.args[0].as_bytes())
+            self.assertEqual(msg['To'],'owner@example.invalid')
+            attachment, = list(msg.iter_attachments())
+            self.assertEqual(attachment.get_filename(), "AttenDx-Cognitive-Assessment.pdf")
+            self.assertEqual(attachment.get_payload(decode=True),pdf)
         self.assertEqual(self.client.get('/api/assessment-sessions/'+sid,headers=self.headers).json()['analysis_job']['email_status'],'sent')
     def test_disabled_and_other_participant(self):
         self.finish_cognitive(False)
@@ -167,3 +174,88 @@ class AutoReportEmailTests(unittest.TestCase):
         with patch("pdf_delivery.saved_cognitive_pdf",side_effect=disable_notification), patch.object(cognitive_mail,"send_email") as send:
             self.assertTrue(cognitive_mail.deliver_cognitive_next())
             send.assert_not_called()
+
+    def seed_completed_multimodal(self, *, with_source=True):
+        origin = self.finish_cognitive(auto=False, age=18)
+        attempt = "test-" + origin
+        session = self.client.post("/api/workspace-analyses", headers=self.headers,
+                                   json={"analysis_type":"multimodal"}).json()
+        sid = session["session_id"]
+        details = {"subject":"self", "age":18, "sex_male":1, "use":"new", "adult_permission":True}
+        configured = self.client.put(f"/api/multimodal/{sid}/details", headers=self.headers, json=details)
+        self.assertEqual(configured.json()["email_delivery"], "pdf_attachment")
+        participant = session["participant_id"]
+        snapshot = {"session_id": sid, "participant_id": participant}
+        if with_source:
+            snapshot["cognitive_pdf_reference"] = {
+                "kind": "browser_attempt", "source_id": "browser-proxy-"+attempt, "attempt_id": attempt,
+            }
+        with closing(auth.db()) as conn, conn:
+            conn.execute("UPDATE assessment_sessions SET status='completed' WHERE session_id=?", (sid,))
+            conn.execute("""INSERT INTO analysis_runs(run_id,owner_user_id,participant_id,session_id,status,started_at)
+                VALUES ('fixture-job','owner',?,?,'completed','1')""", (participant,sid))
+            conn.execute("""INSERT INTO classification_reports(report_id,run_id,owner_user_id,participant_id,session_id,
+                model_version,created_at,report_json) VALUES
+                ('fixture-report','fixture-job','owner',?,?,'frozen-fixture','2026-01-01','{}')""", (participant,sid))
+            conn.execute("""INSERT INTO report_jobs(job_id,session_id,owner_user_id,fingerprint,inputs_json,created_at,
+                kind,status,report_id,email_delivery) VALUES
+                ('fixture-job',?,'owner','fixture',?,'1','multimodal','completed','fixture-report','pdf_attachment')""",
+                (sid,json.dumps(snapshot)))
+        return sid
+
+    def test_multimodal_worker_sends_exactly_two_canonical_pdf_downloads(self):
+        self.seed_completed_multimodal()
+        route = "/api/reports/fixture-report"
+        expected = [self.client.get(route+suffix, headers=self.headers)
+                    for suffix in ("/pdf", "/cognitive-pdf")]
+        self.assertEqual([r.status_code for r in expected], [200, 200])
+        with closing(auth.db()) as conn, patch.object(report_jobs, "send_email") as send:
+            self.assertTrue(report_jobs.deliver_next(conn))
+            self.assertFalse(report_jobs.deliver_next(conn))
+            send.assert_called_once()
+            message = BytesParser(policy=policy.default).parsebytes(send.call_args.args[0].as_bytes())
+            stored = conn.execute("SELECT email_status,email_delivery FROM report_jobs").fetchone()
+        self.assertEqual(tuple(stored), ("sent","pdf_attachment"))
+        self.assertEqual(message["To"],"owner@example.invalid")
+        self.assertEqual(message.get_body(("html",)).get_content().count('href="'), 1)
+        attachments = list(message.iter_attachments())
+        self.assertEqual([part.get_filename() for part in attachments],
+                         ["AttenDx-Multimodal-Assessment.pdf", "AttenDx-Cognitive-Assessment.pdf"])
+        self.assertEqual([part.get_content_type() for part in attachments], ["application/pdf"] * 2)
+        self.assertEqual([part.get_payload(decode=True) for part in attachments], [r.content for r in expected])
+
+    def test_multimodal_worker_never_sends_incomplete_attachment_set(self):
+        sid = self.seed_completed_multimodal(with_source=False)
+        with closing(auth.db()) as conn, patch.object(report_jobs, "send_email") as send:
+            self.assertTrue(report_jobs.deliver_next(conn))
+            send.assert_not_called()
+            self.assertEqual(conn.execute("SELECT email_status FROM report_jobs").fetchone()[0],"pending")
+            conn.execute("UPDATE report_jobs SET next_email_at=0")
+            conn.execute("UPDATE assessment_sessions SET consent_data_json=? WHERE session_id=?",
+                         ('{"auto_report_email":false}',sid))
+            conn.commit()
+            self.assertTrue(report_jobs.deliver_next(conn))
+            send.assert_not_called()
+            self.assertEqual(conn.execute("SELECT email_status FROM report_jobs").fetchone()[0],"failed")
+
+    def test_multimodal_worker_drops_attachments_if_eligibility_is_revoked_during_prepare(self):
+        sid = self.seed_completed_multimodal()
+        prepare = report_jobs.report_mail_attachments
+
+        def changed(*args):
+            parts = prepare(*args)
+            # Emulate an administrative permission change while the worker
+            # was preparing the files; intake cannot be edited after completion.
+            with closing(auth.db()) as conn, conn:
+                conn.execute("UPDATE multimodal_intake SET subject='other' WHERE session_id=?", (sid,))
+            return parts
+
+        with (closing(auth.db()) as conn, patch.object(report_jobs, "report_mail_attachments", side_effect=changed),
+              patch.object(report_jobs, "send_email") as send):
+            self.assertTrue(report_jobs.deliver_next(conn))
+            send.assert_called_once()
+            message = send.call_args.args[0]
+            self.assertEqual(list(message.iter_attachments()), [])
+            self.assertEqual(message.get_body(("html",)).get_content().count('href="'), 1)
+            self.assertEqual(tuple(conn.execute("SELECT email_status,email_delivery FROM report_jobs").fetchone()),
+                             ("sent", "secure_link"))

@@ -14,12 +14,17 @@ MAX_PDF_BYTES = 2 * 1024 * 1024
 ATTEMPT = re.compile(r"[A-Za-z0-9_-]{1,65}")
 
 
-def render_cognitive_pdf(analysis_id, attempt_id, data, completed_at, version):
+def render_cognitive_pdf(analysis_id, attempt_id, data, completed_at, version, *,
+                         participant_id=None, age=None, sex_male=None, generated_at=None):
     from report_jobs import behavioral_report, render_pdf
 
+    experimental = data.get("experimental")
+    estimates = experimental.get("illustrative_scale_estimates") if isinstance(experimental, dict) else None
     report = {"report_type": "cognitive", "session_id": analysis_id,
-              "behavioral": behavioral_report(data, "completed", version)}
-    pdf = render_pdf(report, completed_at, analysis_id)
+              "behavioral": behavioral_report(data, "completed", version),
+              "cognitive_presentation": {"participant_id": participant_id, "age": age, "sex_male": sex_male,
+                                          "assessment_date": completed_at, "browser_estimates": estimates}}
+    pdf = render_pdf(report, generated_at if generated_at is not None else completed_at, analysis_id)
     trailer = pdf.rfind(b"startxref\n")
     if trailer >= 0 and ATTEMPT.fullmatch(attempt_id):
         pdf = pdf[:trailer] + RECEIPT + attempt_id.encode("ascii") + b"\n" + pdf[trailer:]

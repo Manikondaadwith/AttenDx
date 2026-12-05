@@ -151,13 +151,37 @@ def verified_historical_identity(claims):
             and claims.get("same_participant_verified") is True)
 
 
+def verified_behavior(claims):
+    """Normalize the signed data using exactly the frozen source adapter."""
+    from register_model3_behavior import validate_record
+
+    provenance = {"kind": "original_hbn_nih7"}
+    if claims.get("source_mode") == HISTORICAL_MODE:
+        provenance.update(source_mode=HISTORICAL_MODE, visit_verified=False, assessment_date=None)
+    raw = claims["behavior"]
+    if claims["nih_score_kind"] == "hbn_r11_original_computed_scores":
+        from research_behavior import convert_verified_computed_source
+        raw, provenance = convert_verified_computed_source(claims)
+    elif claims["nih_score_kind"] != "hbn_release_nih7_age_adjusted":
+        raise ValueError("Unsupported signed cognitive score type")
+    return {**validate_record(raw), "score_provenance": provenance}
+
+
 def attach_signed_pdf(conn, session, owner, pdf):
     from multimodal import intake
-    from register_model3_behavior import validate_record
+    from pdf_delivery import signed_presentation_original
 
     claims = read_claims(pdf)
     if claims is None:
-        return None
+        original = signed_presentation_original(conn, owner, pdf)
+        if original is None:
+            return None
+        # Exact owner-scoped bytes resolve to the retained original; always run
+        # the entire signed import path again (including expiry and consent).
+        pdf = original
+        claims = read_claims(pdf)
+        if claims is None:
+            raise HTTPException(422, "This cognitive report could not be matched to its verified source.")
     details = intake(conn, session["session_id"])
     assets = recording_assets(conn, session)
     binding = bundle_binding(assets)
@@ -170,18 +194,7 @@ def attach_signed_pdf(conn, session, owner, pdf):
                 or claims["sex_male"] != details["sex_male"]):
             raise ValueError()
         assessment_date = source_date(claims)
-        provenance = {"kind":"original_hbn_nih7"}
-        if claims.get("source_mode") == HISTORICAL_MODE:
-            provenance.update({"source_mode": HISTORICAL_MODE, "visit_verified": False,
-                               "assessment_date": None})
-        raw = claims["behavior"]
-        if claims["nih_score_kind"] == "hbn_r11_original_computed_scores":
-            from research_behavior import convert_verified_computed_source
-            raw, provenance = convert_verified_computed_source(claims)
-        elif claims["nih_score_kind"] != "hbn_release_nih7_age_adjusted":
-            raise ValueError()
-        behavior = validate_record(raw)
-        behavior["score_provenance"] = provenance
+        behavior = verified_behavior(claims)
         if not source_age_matches(claims, behavior["age"], details["age"]):
             raise ValueError()
         site = claims["mri_site_acquisition"]
@@ -242,7 +255,9 @@ def reusable_sources(conn, session, assets, details):
         return []
     if not isinstance(allowlist, dict):
         return []
-    rows = conn.execute("""SELECT * FROM amfn_behavior_sources WHERE owner_user_id=?
+    rows = conn.execute("""SELECT source_id,owner_user_id,assessment_date,record_json,
+        evidence_json,pdf_sha256,issued_pdf,issued_pdf_sha256,recordings_json,encoded_sex,acquisition,issuer,expires_at
+        FROM amfn_behavior_sources WHERE owner_user_id=?
         AND recordings_json=? AND encoded_sex=? AND expires_at>? ORDER BY assessment_date DESC""",
         (session["owner_user_id"], json.dumps(binding), details["sex_male"], int(time.time())))
     eligible = []

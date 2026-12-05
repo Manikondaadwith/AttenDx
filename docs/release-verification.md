@@ -174,3 +174,39 @@ Vercel `dpl_5io7BDtvZvZ1DVzGznj8trDVWDGX`. Tests: 82 Python passed, one
 existing cloud-only skip; 72 JavaScript passed; production build passed.
 No scientific files, recordings, report contents, or consent records are
 included in the deployment. Verify the Vercel production alias against main.
+
+## Universal cognitive document and report email release
+
+Rollback: GitHub `799a344bf1f17c94ef64829bc7b06f7df90ac56d`, production Vercel
+`dpl_F2R4fPpKwfDc3qXB4t4gqh63qrKi`, and private Space
+`47bcafc9e68d49755b9ebd7ab1e58e0d8ddf02bd`. The Space's atomic nine-file
+commit is `28b5c07f7c0f561c867f494dea21afe8fc3bddf4`, directly on the checked
+rollback parent. Compare the serving alias's commit with GitHub main after
+publication. The schema additions are nullable presentation caches and do not
+change original evidence or scientific records.
+
+- One user-facing cognitive template renders recorded browser and verified
+  imported measurements. Reuse and completed-report downloads resolve the exact
+  source, cache an owner-scoped presentation, and never run the scientific model.
+  The earlier signed source and browser issued bytes remain intact. When a new
+  presentation is imported, only exact issued bytes resolve to the original;
+  unchanged participant, consent, recording and original expiry checks apply.
+- For an eligible opted-in adult self-assessment and a verified account inbox,
+  the standalone worker attaches one canonical cognitive PDF. The multimodal
+  worker includes both canonical PDFs in one message. Each notification has one
+  authenticated View Report action. A missing required PDF does not produce a
+  partial attachment email. Existing opt-outs and the deployment attachment
+  setting are enforced. Protected link delivery remains in place where approved
+  email attachment authorization is absent. General research participation,
+  access to recordings, or permission to operate the account does not establish
+  recipient- and channel-specific attachment authorization for a minor.
+- Local verification: 89 Python tests passed, one existing optional cloud
+  capacity test skipped; 72 JavaScript tests and the Vite production build passed.
+  Isolated completion/worker checks serialized real MIME and compared its PDFs
+  byte-for-byte to authenticated routes, with final transport intercepted.
+  No fresh participant or live attachment email was generated in testing.
+- Clinical classifications, scores, preprocessing, and artifacts remain frozen.
+  EEG feature coverage is not the eyes-closed quality gate. That gate requires
+  three usable intervals and at least 42 seconds of clean data. The frozen
+  transform imputes missing spectral features and passes missingness indicators
+  to the EEG model. A partial vector alone is not an acceptance failure.

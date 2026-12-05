@@ -4,11 +4,19 @@ import hmac
 import json
 import os
 import sqlite3
+from datetime import datetime, timezone
 
-# Add a new column rather than overwriting an earlier issued presentation.
-# When introducing v3, keep recognizing issued v2 cognitive bytes on re-import.
+# Keep the approved combined PDF and previously issued cognitive bytes intact.
 PRESENTATION = "presentation_pdf_v2"
-_ALLOWED_TABLES = frozenset({"classification_reports", "behavioral_sessions"})
+COGNITIVE_PRESENTATION = "presentation_pdf_v3"
+COGNITIVE_SHA = "presentation_sha256_v3"
+_ALLOWED_TABLES = frozenset({"classification_reports", "behavioral_sessions", "amfn_behavior_sources"})
+_ALLOWED_MIGRATIONS = {
+    ("classification_reports", PRESENTATION): "BLOB",
+    ("behavioral_sessions", COGNITIVE_PRESENTATION): "BLOB",
+    ("amfn_behavior_sources", COGNITIVE_PRESENTATION): "BLOB",
+    ("amfn_behavior_sources", COGNITIVE_SHA): "TEXT",
+}
 _MAX_PDF_BYTES = 4_000_000
 
 
@@ -18,16 +26,17 @@ def _columns(conn, table):
     return {row[0] for row in conn.execute("SELECT name FROM pragma_table_info(?)", (table,)).fetchall()}
 
 
-def _ensure_cache(conn, table):
+def _ensure_cache(conn, table, column):
     # Cloud database connections bypass the local startup schema. An additive
     # per-table migration works on both SQLite and Turso without changing any
     # source PDF, report JSON, analytics job, or consent row.
-    if PRESENTATION not in _columns(conn, table):
+    sql_type = _ALLOWED_MIGRATIONS[table, column]
+    if column not in _columns(conn, table):
         try:
             with conn:
-                conn.execute(f"ALTER TABLE {table} ADD COLUMN {PRESENTATION} BLOB")
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
         except sqlite3.OperationalError:
-            if PRESENTATION not in _columns(conn, table):
+            if column not in _columns(conn, table):
                 raise
 
 
@@ -37,14 +46,14 @@ def _issued_pdf(pdf):
     return pdf
 
 
-def _cache(conn, table, key, value, owner, generate, *, original_if_empty=False):
+def _cache(conn, table, key, value, owner, generate, *, column=PRESENTATION, original_if_empty=False):
     if table not in _ALLOWED_TABLES or (table, key) not in {
         ("behavioral_sessions", "session_id"), ("classification_reports", "report_id"),
     }:
         raise ValueError("Unexpected report table or key")
-    _ensure_cache(conn, table)
+    _ensure_cache(conn, table, column)
     where = f"{key}=? AND owner_user_id=?"
-    stored = conn.execute(f"SELECT {PRESENTATION} FROM {table} WHERE {where}", (value, owner)).fetchone()
+    stored = conn.execute(f"SELECT {column} FROM {table} WHERE {where}", (value, owner)).fetchone()
     if not stored:
         return None
     if stored[0] is not None:
@@ -56,8 +65,8 @@ def _cache(conn, table, key, value, owner, generate, *, original_if_empty=False)
     extras = ", cognitive_pdf=COALESCE(cognitive_pdf, ?)" if original_if_empty else ""
     args = (pdf, pdf, value, owner) if original_if_empty else (pdf, value, owner)
     with conn:
-        conn.execute(f"UPDATE {table} SET {PRESENTATION}=?{extras} WHERE {where} AND {PRESENTATION} IS NULL", args)
-        stored = conn.execute(f"SELECT {PRESENTATION} FROM {table} WHERE {where}", (value, owner)).fetchone()
+        conn.execute(f"UPDATE {table} SET {column}=?{extras} WHERE {where} AND {column} IS NULL", args)
+        stored = conn.execute(f"SELECT {column} FROM {table} WHERE {where}", (value, owner)).fetchone()
     return _issued_pdf(stored[0]) if stored and stored[0] is not None else None
 
 
@@ -86,8 +95,11 @@ def saved_cognitive_pdf(conn, session_id, owner, *, attempt_id=None):
     from cognitive_reuse import render_cognitive_pdf
     from report_jobs import complete_tasks
 
-    row = conn.execute("""SELECT b.session_id AS attempt_id,b.payload_json,b.completed_at,b.task_version
+    row = conn.execute("""SELECT b.session_id AS attempt_id,b.payload_json,b.completed_at,b.task_version,s.participant_id,
+               m.age AS multimodal_age,m.sex_male,
+               json_extract(s.consent_data_json,'$.cognitive_age') AS standalone_age
         FROM behavioral_sessions b JOIN assessment_sessions s ON s.session_id=b.assessment_session_id
+        LEFT JOIN multimodal_intake m ON m.session_id=s.session_id
         WHERE s.session_id=? AND s.owner_user_id=? AND b.owner_user_id=? AND b.status='completed'
         AND s.status<>'cancelled'
         AND s.consent_status='acknowledged' AND b.participant_id=s.participant_id
@@ -98,21 +110,90 @@ def saved_cognitive_pdf(conn, session_id, owner, *, attempt_id=None):
     data = json.loads(row["payload_json"])
     if not complete_tasks(data, row["task_version"]):
         return None
+    age = row["multimodal_age"] if row["multimodal_age"] is not None else row["standalone_age"]
     return _cache(conn, "behavioral_sessions", "session_id", row["attempt_id"], owner,
-                  lambda: render_cognitive_pdf(session_id, row["attempt_id"], data, row["completed_at"], row["task_version"]),
-                  original_if_empty=True)
+                  lambda: render_cognitive_pdf(session_id, row["attempt_id"], data, row["completed_at"], row["task_version"],
+                                               participant_id=row["participant_id"], age=age, sex_male=row["sex_male"],
+                                               generated_at=datetime.now(timezone.utc).isoformat()),
+                  column=COGNITIVE_PRESENTATION, original_if_empty=True)
 
 
 def cognitive_presentations(conn, owner, attempt):
     """Previously issued and current ordinary PDFs, without writing on import."""
-    if PRESENTATION not in _columns(conn, "behavioral_sessions"):
+    columns = _columns(conn, "behavioral_sessions")
+    projections = [f"b.{column}" for column in (PRESENTATION, COGNITIVE_PRESENTATION) if column in columns]
+    if not projections:
         return ()
-    row = conn.execute(f"""SELECT b.{PRESENTATION} FROM behavioral_sessions b JOIN assessment_sessions s
+    row = conn.execute(f"""SELECT {','.join(projections)} FROM behavioral_sessions b JOIN assessment_sessions s
         ON s.session_id=b.assessment_session_id AND s.owner_user_id=b.owner_user_id
         AND s.participant_id=b.participant_id
         WHERE b.session_id=? AND b.owner_user_id=? AND b.status='completed'
         AND s.consent_status='acknowledged' AND s.status<>'cancelled'""", (attempt, owner)).fetchone()
-    return (row[0],) if row and isinstance(row[0], bytes) else ()
+    return tuple(item for item in row if isinstance(item, bytes)) if row else ()
+
+
+def signed_presentation_original(conn, owner, pdf):
+    """An unchanged presentation can only resolve to its owner's retained original."""
+    if not {COGNITIVE_PRESENTATION, COGNITIVE_SHA} <= _columns(conn, "amfn_behavior_sources"):
+        return None
+    digest = hashlib.sha256(pdf).hexdigest()
+    rows = conn.execute(f"""SELECT {COGNITIVE_PRESENTATION},issued_pdf,issued_pdf_sha256
+        FROM amfn_behavior_sources WHERE owner_user_id=? AND {COGNITIVE_SHA}=?
+        AND issuer IS NOT NULL LIMIT 2""", (owner, digest)).fetchall()
+    if len(rows) != 1:
+        return None
+    presentation, original, original_digest = rows[0]
+    if (not isinstance(presentation, bytes) or not hmac.compare_digest(presentation, pdf)
+            or not isinstance(original, bytes) or not isinstance(original_digest, str)
+            or not hmac.compare_digest(hashlib.sha256(original).hexdigest(), original_digest)):
+        return None
+    return original
+
+
+def _signed_presentation(conn, owner, source_id, source, fallback=None):
+    from report_pdf import render_imported_cognitive_pdf
+
+    _ensure_cache(conn, "amfn_behavior_sources", COGNITIVE_PRESENTATION)
+    _ensure_cache(conn, "amfn_behavior_sources", COGNITIVE_SHA)
+    where = "source_id=? AND owner_user_id=? AND issued_pdf_sha256=?"
+    args = (source_id, owner, source["issued_pdf_sha256"])
+
+    def load():
+        return conn.execute(f"""SELECT {COGNITIVE_PRESENTATION},{COGNITIVE_SHA}
+            FROM amfn_behavior_sources WHERE {where}""", args).fetchone()
+
+    def stored(row):
+        if row and row[0] is not None:
+            pdf = _issued_pdf(row[0])
+            if row[1] != hashlib.sha256(pdf).hexdigest():
+                raise ValueError("Issued cognitive PDF does not match its retained fingerprint.")
+            return pdf
+        return None
+
+    row = load()
+    if (pdf := stored(row)) is not None:
+        return pdf
+    if not row:
+        return None
+    origin = conn.execute("""SELECT s.session_id,s.participant_id FROM amfn_behavior_grants g
+        JOIN assessment_sessions s ON s.session_id=g.session_id
+        WHERE g.source_id=? AND s.owner_user_id=? AND s.consent_status='acknowledged'
+        ORDER BY g.rowid LIMIT 1""", (source_id, owner)).fetchone() or fallback
+    if not origin:
+        return None
+    pdf = _issued_pdf(render_imported_cognitive_pdf(
+        source_id, origin["session_id"], json.loads(source["record_json"]), datetime.now(timezone.utc).isoformat(),
+        participant_id=origin["participant_id"], sex_male=source["encoded_sex"],
+        assessment_date=source["assessment_date"] or None,
+    ))
+    digest = hashlib.sha256(pdf).hexdigest()
+    # Compare-and-set: concurrent generations return only the first issued bytes.
+    with conn:
+        conn.execute(f"""UPDATE amfn_behavior_sources SET {COGNITIVE_PRESENTATION}=?,{COGNITIVE_SHA}=?
+            WHERE {where} AND {COGNITIVE_PRESENTATION} IS NULL AND {COGNITIVE_SHA} IS NULL""",
+            (pdf, digest, *args))
+        row = load()
+    return stored(row)
 
 
 def cognitive_document_reference(session, details, source):
@@ -189,11 +270,11 @@ def _bound_browser(conn, owner, ref):
 
 
 def _bound_signed(conn, owner, snapshot, ref, *, include_pdf=False):
-    from compatible_pdf import bundle_binding, read_claims
+    from compatible_pdf import bundle_binding, read_claims, source_date, source_age_matches, verified_behavior
     from fastapi import HTTPException
 
     row = conn.execute(f"""SELECT issuer,issued_pdf_sha256,issued_pdf IS NOT NULL AS has_pdf
-        {",issued_pdf" if include_pdf else ""} FROM amfn_behavior_sources
+        {",issued_pdf,record_json,assessment_date,encoded_sex,acquisition" if include_pdf else ""} FROM amfn_behavior_sources
         WHERE source_id=? AND owner_user_id=?""", (ref.get("source_id"), owner)).fetchone()
     if not row or not row["issuer"] or not row["has_pdf"] or not row["issued_pdf_sha256"]:
         return None
@@ -211,12 +292,25 @@ def _bound_signed(conn, owner, snapshot, ref, *, include_pdf=False):
         if not isinstance(pdf, bytes) or not pdf.startswith(b"%PDF-") or len(pdf) > 8 * 1024 * 1024 or b"%%EOF" not in pdf[-1024:]:
             return None
         claims = read_claims(pdf, retained=True)
-    except (HTTPException, ValueError):
+        if not claims or source_date(claims) != row["assessment_date"]:
+            return None
+        record = json.loads(row["record_json"])
+        verified = verified_behavior(claims)
+        if any(record.get(field) != value for field, value in verified.items() if field != "score_provenance"):
+            return None
+        if "intake_age" in ref and not source_age_matches(claims, verified["age"], ref["intake_age"]):
+            return None
+        if "recorded_age" in ref and verified["age"] != ref["recorded_age"]:
+            return None
+    except (HTTPException, KeyError, TypeError, ValueError):
         return None
     if (not claims or not hmac.compare_digest(hashlib.sha256(pdf).hexdigest(), row["issued_pdf_sha256"])
             or claims.get("issuer") != row["issuer"] or claims.get("owner_user_id") != owner
             or claims.get("audience") != os.getenv("ATTENDX_MODEL3_AUDIENCE")
-            or (snapshot.get("assets") and claims.get("recordings") != bundle_binding(snapshot["assets"]))
+            or claims.get("recordings") != bundle_binding(snapshot.get("assets") or {})
+            or claims.get("sex_male") != row["encoded_sex"]
+            or claims.get("mri_site_acquisition") != row["acquisition"]
+            or ("site_acquisition" in snapshot and snapshot["site_acquisition"] != row["acquisition"])
             or ("sex_male" in snapshot and claims.get("sex_male") != snapshot["sex_male"])):
         return None
     return row
@@ -236,10 +330,13 @@ def cognitive_document_states(conn, owner, report_id=None):
         keys = {}
     if not isinstance(keys, dict):
         keys = {}
-    rows = conn.execute("""SELECT bound.report_id,bound.reference,
+    b_cache = f"b.{COGNITIVE_PRESENTATION} IS NOT NULL" if COGNITIVE_PRESENTATION in _columns(conn, "behavioral_sessions") else "0"
+    v_cache = f"v.{COGNITIVE_PRESENTATION} IS NOT NULL" if COGNITIVE_PRESENTATION in _columns(conn, "amfn_behavior_sources") else "0"
+    rows = conn.execute(f"""SELECT bound.report_id,bound.reference,
         b.session_id AS attempt_id,b.assessment_session_id AS origin_id,b.participant_id AS origin_participant,
         b.task_version,b.completed_at,b.cognitive_pdf IS NOT NULL AS browser_pdf,
-        v.issuer,v.issued_pdf_sha256,v.issued_pdf IS NOT NULL AS signed_pdf
+        v.issuer,v.issued_pdf_sha256,v.issued_pdf IS NOT NULL AS signed_pdf,
+        {b_cache} AS browser_presentation,{v_cache} AS signed_presentation
         FROM (SELECT r.report_id,
                  json_extract(j.inputs_json,'$.cognitive_pdf_reference') AS reference,
                  json_extract(j.inputs_json,'$.cognitive_pdf_reference.source_id') AS source_id
@@ -278,15 +375,15 @@ def cognitive_document_states(conn, owner, report_id=None):
                     ("attempt_id", "attempt_id"), ("origin_id", "origin_id"),
                     ("origin_participant_id", "origin_participant"), ("task_version", "task_version"),
                     ("assessment_date", "completed_at"))):
-                if row["browser_pdf"]:
+                if row["browser_presentation"]:
                     states[row["report_id"]] = "ready"
-                elif not ref.get("pdf_fingerprint"):
+                elif row["browser_pdf"] or not ref.get("pdf_fingerprint"):
                     states[row["report_id"]] = "preparable"
         elif (kind in ("signed_original", "verified_source_pdf") and row["signed_pdf"]
               and row["issuer"] in keys and row["issued_pdf_sha256"]
               and ref.get("issuer", row["issuer"]) == row["issuer"]
               and ref.get("fingerprint", row["issued_pdf_sha256"]) == row["issued_pdf_sha256"]):
-            states[row["report_id"]] = "ready"
+            states[row["report_id"]] = "ready" if row["signed_presentation"] else "preparable"
     return states
 
 
@@ -301,23 +398,37 @@ def associated_cognitive_document(conn, report_id, owner, *, prepare=False):
         row = _bound_browser(conn, owner, ref)
         if row is None:
             return "unavailable", None
-        if not prepare:
-            state = "ready" if row["has_pdf"] else ("unavailable" if ref.get("pdf_fingerprint") else "preparable")
-            return state, None
-        if row["has_pdf"]:
-            issued = _issued_pdf(stored_browser_pdf(conn, owner, row["session_id"]))
-            if ref.get("pdf_fingerprint") and not hmac.compare_digest(
-                    ref["pdf_fingerprint"], hashlib.sha256(issued).hexdigest()):
-                return "unavailable", None
-            return "ready", issued
-        if ref.get("pdf_fingerprint"):
+        if ref.get("pdf_fingerprint") and not row["has_pdf"]:
             return "unavailable", None
+        if not prepare:
+            return cognitive_document_states(conn, owner, report_id).get(report_id, "unavailable"), None
+        if ref.get("pdf_fingerprint"):
+            issued = _issued_pdf(stored_browser_pdf(conn, owner, row["session_id"]))
+            if not hmac.compare_digest(ref["pdf_fingerprint"], hashlib.sha256(issued).hexdigest()):
+                return "unavailable", None
         pdf = saved_cognitive_pdf(conn, row["assessment_session_id"], owner, attempt_id=row["session_id"])
         return ("ready", pdf) if pdf is not None else ("unavailable", None)
     if kind in ("signed_original", "verified_source_pdf"):
         signed = _bound_signed(conn, owner, snapshot, ref, include_pdf=prepare)
-        return ("ready", signed["issued_pdf"] if prepare else None) if signed else ("unavailable", None)
+        if signed is None:
+            return "unavailable", None
+        if not prepare:
+            return cognitive_document_states(conn, owner, report_id).get(report_id, "unavailable"), None
+        pdf = _signed_presentation(conn, owner, source_id, signed, fallback=snapshot)
+        return ("ready", pdf) if pdf is not None else ("unavailable", None)
     return "unavailable", None
+
+
+def signed_history_cognitive_pdf(conn, session, owner, source):
+    """Render an already eligible History source; do not select it or run analysis."""
+    from model3_intake import recording_assets
+
+    if session["owner_user_id"] != owner or session["consent_status"] != "acknowledged" or session["status"] == "cancelled":
+        return None
+    snapshot = {"assets": recording_assets(conn, session)}
+    ref = {"source_id": source["source_id"], "issuer": source["issuer"], "fingerprint": source["issued_pdf_sha256"]}
+    signed = _bound_signed(conn, owner, snapshot, ref, include_pdf=True)
+    return _signed_presentation(conn, owner, source["source_id"], signed) if signed else None
 
 
 def pdf_headers(filename, preview=False):

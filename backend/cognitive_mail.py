@@ -5,24 +5,26 @@ from datetime import datetime, timezone
 from uuid import uuid4
 from auth import db, send_email
 from fastapi import HTTPException
-from mail_delivery import DeliveryUncertain, report_notification, retire_expired_delivery
+from mail_delivery import (COGNITIVE_FILENAME, DeliveryUncertain, attachment_eligible,
+                           email_preference_enabled, report_notification,
+                           retire_expired_delivery, validated_pdfs)
 
 log=logging.getLogger("attendx.cognitive_mail")
 
 def permitted(consent):
+    if not email_preference_enabled(consent):
+        return False
     try: c=json.loads(consent or "{}")
     except (TypeError,ValueError): return False
-    if not isinstance(c,dict) or c.get("auto_report_email", True) is not True:
-        return False
     if c.get("age_group")=="adult":
         return c.get("adult_acknowledged") is True and c.get("consent_version") in ("attendx-focus-adult-v1","attendx-focus-self-v2")
     return (c.get("age_group")=="minor" and c.get("consent_version")=="attendx-focus-minor-v1"
             and c.get("guardian_acknowledged") is True and c.get("child_assent")=="yes" and c.get("authorized_use") is True)
 
 def delivery_mode(consent):
-    from report_jobs import attachments_allowed, public_app_url
+    from report_jobs import public_app_url
     if not permitted(consent) or not public_app_url(): return None
-    if json.loads(consent).get("age_group")=="adult" and attachments_allowed(): return "pdf_attachment"
+    if attachment_eligible(adult_self=json.loads(consent).get("age_group")=="adult"): return "pdf_attachment"
     return "secure_link"
 
 def enqueue_cognitive_mail(conn, assessment_id, attempt_id, owner, consent):
@@ -90,14 +92,16 @@ def deliver_cognitive_next():
             if (latest and latest['email']==row['email'] and permitted(latest['consent_data_json'])
                     and latest['email_delivery']==row['email_delivery'] and time.time()<lease):
                 attach=(latest['email_delivery']=='pdf_attachment'
-                        and delivery_mode(latest['consent_data_json'])=='pdf_attachment'
-                        and len(canonical_pdf)<=2*1024*1024)
-                pdf=canonical_pdf if attach else None
+                        and delivery_mode(latest['consent_data_json'])=='pdf_attachment')
+                attachments=()
+                if attach:
+                    validated_pdfs((canonical_pdf,), maximum_bytes=2*1024*1024)
+                    attachments=((COGNITIVE_FILENAME, canonical_pdf),)
                 msg=report_notification(public_app_url(), latest['email'], latest['session_id'],
-                                        cognitive=True, pdf=pdf, message_id=row['job_id'],
+                                        cognitive=True, attachments=attachments, message_id=row['job_id'],
                                         attempt_id=latest['fingerprint'])
                 send_email(msg);status='sent'
-                sent_mode='pdf_attachment' if pdf is not None else 'secure_link'
+                sent_mode='pdf_attachment' if attach else 'secure_link'
     except DeliveryUncertain:
         status='delivery_uncertain'
     except Exception as exc:

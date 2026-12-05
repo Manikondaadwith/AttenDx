@@ -15,7 +15,9 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException
 
 from auth import db, send_email
-from mail_delivery import DeliveryUncertain, report_notification, retire_expired_delivery
+from mail_delivery import (COGNITIVE_FILENAME, MULTIMODAL_FILENAME, DeliveryUncertain,
+                           attachment_eligible, email_preference_enabled, report_notification,
+                           retire_expired_delivery, validated_pdfs)
 from report_pdf import render_pdf as _render_pdf
 from file_validation import edf_timeline_preview, matlab_eeg_timeline_preview, nifti_intensity_preview
 
@@ -251,8 +253,9 @@ def public_app_url():
     return None
 
 
-def attachments_allowed():
-    return os.getenv("ATTENDX_ALLOW_GMAIL_REPORT_ATTACHMENTS", "").strip().lower() == "true"
+def multimodal_attachment_eligible(subject, age, *, opted_in=True):
+    return attachment_eligible(adult_self=subject == "self" and age is not None and age >= 18,
+                               opted_in=opted_in)
 
 
 def report_email(address, report_id, pdf=None):
@@ -266,6 +269,17 @@ def report_mail_pdf(conn, report_id, owner):
     if not isinstance(pdf, bytes) or not pdf.startswith(b"%PDF-") or len(pdf) > 4_000_000:
         raise ValueError("Invalid report PDF or attachment above limit.")
     return pdf
+
+
+def report_mail_attachments(conn, report_id, owner):
+    from pdf_delivery import associated_cognitive_document
+
+    combined = report_mail_pdf(conn, report_id, owner)
+    state, cognitive = associated_cognitive_document(conn, report_id, owner, prepare=True)
+    if state != "ready":
+        raise ValueError("Associated cognitive report PDF unavailable.")
+    validated_pdfs((combined, cognitive), maximum_bytes=4_000_000)
+    return ((MULTIMODAL_FILENAME, combined), (COGNITIVE_FILENAME, cognitive))
 
 
 def prepare_completed_documents(report_id, owner):
@@ -393,12 +407,12 @@ def run_next():
 
 
 def mail_recipient(conn, job_id, delivery, lease):
-    return conn.execute("""SELECT u.email,m.subject,m.age FROM report_jobs j
-                JOIN users u ON u.user_id=j.owner_user_id AND u.email_verified=1
-                JOIN multimodal_intake m ON m.session_id=j.session_id AND m.email_delivery=j.email_delivery
-                JOIN assessment_sessions s ON s.session_id=j.session_id AND s.owner_user_id=j.owner_user_id
-                    AND s.consent_status='acknowledged'
-                WHERE j.job_id=? AND j.email_delivery=? AND j.email_status='sending' AND j.next_email_at=?""", (job_id, delivery, lease)).fetchone()
+    return conn.execute("""SELECT u.email,m.subject,m.age,s.consent_data_json FROM report_jobs j
+            JOIN users u ON u.user_id=j.owner_user_id AND u.email_verified=1
+            JOIN multimodal_intake m ON m.session_id=j.session_id AND m.email_delivery=j.email_delivery
+            JOIN assessment_sessions s ON s.session_id=j.session_id AND s.owner_user_id=j.owner_user_id
+                AND s.consent_status='acknowledged' AND s.status<>'cancelled'
+            WHERE j.job_id=? AND j.email_delivery=? AND j.email_status='sending' AND j.next_email_at=?""", (job_id, delivery, lease)).fetchone()
 
 
 def deliver_next():
@@ -411,7 +425,7 @@ def deliver_next():
                 AND r.owner_user_id=j.owner_user_id AND r.session_id=j.session_id AND r.model_version<>?
             JOIN analysis_runs a ON a.run_id=r.run_id AND a.status='completed'
             JOIN assessment_sessions s ON s.session_id=j.session_id AND s.owner_user_id=j.owner_user_id
-                AND s.consent_status='acknowledged'
+                AND s.consent_status='acknowledged' AND s.status<>'cancelled'
             JOIN multimodal_intake m ON m.session_id=j.session_id AND m.email_delivery=j.email_delivery
             JOIN users u ON u.user_id=j.owner_user_id AND u.email_verified=1
             WHERE j.kind='multimodal' AND j.email_delivery IN ('secure_link','pdf_attachment')
@@ -427,22 +441,30 @@ def deliver_next():
         # Recheck the verified recipient and permission immediately before sending.
         with closing(db()) as conn:
             current = mail_recipient(conn, row["job_id"], row["email_delivery"], now + 90)
-        if not current or current["email"] != row["email"]:
+        if (not current or current["email"] != row["email"]
+                or not email_preference_enabled(current["consent_data_json"])):
             status = "failed"
         else:
+            attach_intended = row["email_delivery"] == "pdf_attachment"
+            attachments = ()
             with closing(db()) as report_conn:
-                canonical_pdf = report_mail_pdf(report_conn, row["report_id"], row["owner_user_id"])
+                if attach_intended and multimodal_attachment_eligible(current["subject"], current["age"]):
+                    attachments = report_mail_attachments(report_conn, row["report_id"], row["owner_user_id"])
+                else:
+                    report_mail_pdf(report_conn, row["report_id"], row["owner_user_id"])
             with closing(db()) as check_conn:
                 latest = mail_recipient(check_conn, row["job_id"], row["email_delivery"], now + 90)
-            if not latest or latest["email"] != row["email"] or time.time() >= now + 90:
+            if (not latest or latest["email"] != row["email"] or time.time() >= now + 90
+                    or not email_preference_enabled(latest["consent_data_json"])):
                 status = "failed"
             else:
-                attach = (row["email_delivery"] == "pdf_attachment" and latest["subject"] == "self"
-                          and latest["age"] >= 18 and attachments_allowed())
-                pdf = canonical_pdf if attach else None
-                send_email(report_email(latest["email"], row["report_id"], pdf))
+                attach = attach_intended and multimodal_attachment_eligible(latest["subject"], latest["age"])
+                if attach and not attachments:
+                    raise ValueError("Attachment permission changed during preparation.")
+                send_email(report_notification(public_app_url(), latest["email"], row["report_id"],
+                                               attachments=attachments if attach else ()))
                 status = "sent"
-                sent_mode = "pdf_attachment" if pdf is not None else "secure_link"
+                sent_mode = "pdf_attachment" if attach else "secure_link"
     except DeliveryUncertain:
         status = "delivery_uncertain"
     except Exception as exc:

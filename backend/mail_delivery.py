@@ -1,11 +1,42 @@
 """Shared state transitions and protected links for report delivery."""
 from email.message import EmailMessage
 from html import escape
+import json
+import os
 from urllib.parse import urlencode
 
 from fastapi import HTTPException
 
 from mail_brand import add_branded_body
+
+COGNITIVE_FILENAME = "AttenDx-Cognitive-Assessment.pdf"
+MULTIMODAL_FILENAME = "AttenDx-Multimodal-Assessment.pdf"
+
+
+def attachments_allowed():
+    return os.getenv("ATTENDX_ALLOW_GMAIL_REPORT_ATTACHMENTS", "").strip().lower() == "true"
+
+
+def attachment_eligible(*, adult_self, opted_in=True):
+    # General research/guardian permission is not consent to email a PDF.
+    return adult_self and opted_in and attachments_allowed()
+
+
+def email_preference_enabled(consent):
+    """Legacy acknowledgments lacking a preference keep their stored mode."""
+    try:
+        data = json.loads(consent or "{}")
+    except (TypeError, ValueError):
+        return False
+    return isinstance(data, dict) and data.get("auto_report_email", True) is True
+
+
+def validated_pdfs(pdfs, *, maximum_bytes):
+    if not pdfs or any(not isinstance(pdf, bytes) or not pdf.startswith(b"%PDF-") for pdf in pdfs):
+        raise ValueError("Canonical report PDF unavailable.")
+    if sum(map(len, pdfs)) > maximum_bytes:
+        raise ValueError("Canonical report attachments exceed the size limit.")
+    return pdfs
 
 
 class DeliveryUncertain(HTTPException):
@@ -20,8 +51,9 @@ def retire_expired_delivery(conn, kind, now):
                  (kind, now))
 
 
-def report_notification(base, address, report_id, *, cognitive=False, pdf=None, message_id=None, attempt_id=None):
-    """Build one owner-gated report link and attach the canonical PDF when allowed."""
+def report_notification(base, address, report_id, *, cognitive=False, pdf=None, attachments=(),
+                        message_id=None, attempt_id=None):
+    """Build one owner-gated report link and the supplied canonical PDFs."""
     if not base:
         raise ValueError("A trusted HTTPS report URL is required.")
     query = {"cognitive-report" if cognitive else "analysis-report": report_id}
@@ -36,7 +68,12 @@ def report_notification(base, address, report_id, *, cognitive=False, pdf=None, 
     message["Message-ID"] = f"<{message_id or report_id}@attendx.local>"
     intro = f"Your {report_type} assessment report is ready."
     access = "Sign in to AttenDx to view your report."
-    attachment = " A copy of the PDF is attached." if pdf is not None else ""
+    if pdf is not None:
+        if attachments:
+            raise ValueError("Specify either a legacy single PDF or named attachments.")
+        attachments = (("AttenDx-cognitive-report.pdf" if cognitive else "AttenDx-report.pdf", pdf),)
+    attachment = (" The assessment PDFs are attached." if len(attachments) > 1 else
+                  " The assessment PDF is attached." if attachments else "")
     message.set_content(
         f"{intro} {access}{attachment}\n\nView Report: {view}\n\n"
         "AttenDx · Research use only"
@@ -50,7 +87,6 @@ def report_notification(base, address, report_id, *, cognitive=False, pdf=None, 
         f"<p>{intro}</p><p>{action(view, 'View Report')}</p>"
         f"<p>{access}{attachment}</p><p>AttenDx · Research use only</p>",
     )
-    if pdf is not None:
-        message.add_attachment(pdf, maintype="application", subtype="pdf",
-                               filename="AttenDx-cognitive-report.pdf" if cognitive else "AttenDx-report.pdf")
+    for filename, content in attachments:
+        message.add_attachment(content, maintype="application", subtype="pdf", filename=filename)
     return message

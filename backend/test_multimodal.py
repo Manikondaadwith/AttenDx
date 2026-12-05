@@ -161,7 +161,17 @@ class MultimodalTests(unittest.TestCase):
             selected_id = initial_collection["selected_cognitive_source_id"]
             self.assertFalse(initial_collection["history"])
             export = self.path+"/cognitive-history/"+selected_id+"/pdf"
-            self.assertEqual(self.client.get(export, headers=self.owner).content,pdf)
+            presentation = self.client.get(export, headers=self.owner)
+            self.assertEqual(presentation.status_code, 200, presentation.text)
+            self.assertNotEqual(presentation.content, pdf)
+            self.assertNotIn(b"%ATTENDX-MODEL3-V1 ", presentation.content)
+            canonical = presentation.content
+            with closing(auth.db()) as conn:
+                original, stored = conn.execute(
+                    "SELECT issued_pdf,presentation_pdf_v3 FROM amfn_behavior_sources WHERE source_id=?", (selected_id,)
+                ).fetchone()
+                self.assertEqual(original, pdf)
+                self.assertEqual(stored, canonical)
             self.assertEqual(self.client.get(export, headers=self.other).status_code,404)
             self.assertEqual(self.client.post(self.path+"/cognitive-history/"+selected_id,headers=self.owner).status_code,200)
             from model3_intake import scientific_inputs
@@ -179,7 +189,7 @@ class MultimodalTests(unittest.TestCase):
                     self.assertTrue(report_jobs.run_next(conn))
             report = self.client.get("/api/analysis-jobs/" + job.json()["job_id"], headers=self.owner).json()
             document = "/api/reports/" + report["report_id"] + "/cognitive-pdf"
-            self.assertEqual(self.client.get(document, headers=self.owner).content, pdf)
+            self.assertEqual(self.client.get(document, headers=self.owner).content, canonical)
             self.assertEqual(self.client.get(document, headers=self.other).status_code, 404)
             self.assertTrue(self.client.get(document.rsplit("/", 1)[0], headers=self.owner).json()["cognitive_pdf_available"])
             # Another adult-self analysis uses a different generated participant ID.
@@ -196,16 +206,46 @@ class MultimodalTests(unittest.TestCase):
                 self.assertEqual(candidate["origin_report_ids"], [report["report_id"]])
                 self.assertEqual(candidate["source_category"], "verified_import")
                 self.assertIsNone(resumed["selected_cognitive_source_id"])
-                self.assertEqual(self.client.get(self.path + "/cognitive-history/" + selected_id + "/pdf", headers=self.owner).content, pdf)
+                self.assertEqual(self.client.get(self.path + "/cognitive-history/" + selected_id + "/pdf", headers=self.owner).content, canonical)
                 self.assertIsNone(self.client.get(self.path, headers=self.owner).json()["selected_cognitive_source_id"])
+                for tampered in (canonical.replace(b"%PDF-1.4", b"%PDF-1.5", 1),
+                                 canonical[:-5] + b"modified\n%%EOF"):
+                    self.assertNotEqual(tampered, canonical)
+                    self.assertEqual(self.client.post(self.path+"/cognitive-report", headers=self.owner,
+                                                      files={"file":("report.pdf",tampered)}).status_code,422)
+                approved = self.client.post(self.path+"/cognitive-report", headers=self.owner,
+                    files={"file":("report.pdf", canonical)})
+                self.assertEqual(approved.status_code, 200, approved.text)
+                self.assertEqual(approved.json()["collection"]["selected_cognitive_source_id"], selected_id)
+                # Expired presentation remains downloadable by the owner of
+                # the archived report, but the reuse download MUST not re-import.
+                with patch("compatible_pdf.time.time", return_value=claims["expires_at"]+1):
+                    self.assertEqual(self.client.post(self.path+"/cognitive-report", headers=self.owner,
+                        files={"file":("report.pdf", canonical)}).status_code, 422)
                 with closing(auth.db()) as conn, conn:
                     conn.execute("UPDATE multimodal_intake SET subject='other' WHERE session_id=?", (self.session_id,))
                 self.assertEqual(self.client.get(self.path, headers=self.owner).json()["history"], [])
             finally:
                 self.session_id, self.path = original_session, original_path
+            # A different owner has a real editable draft with the same
+            # uploaded fixture bytes and demographics; exact issued bytes
+            # alone cannot carry the document across owners.
+            owner_headers = self.owner
+            try:
+                self.owner = self.other
+                self.session_id = self.client.post("/api/workspace-analyses", headers=self.owner,
+                    json={"analysis_type": "multimodal"}).json()["session_id"]
+                self.path = f"/api/multimodal/{self.session_id}"
+                self.assertEqual(self.save_details(age=21).status_code, 200)
+                self.fixture_recordings()
+                self.assertEqual(self.client.post(self.path+"/cognitive-report", headers=self.owner,
+                    files={"file":("report.pdf", canonical)}).status_code, 422)
+            finally:
+                self.owner = owner_headers
+                self.session_id, self.path = original_session, original_path
             with patch("compatible_pdf.time.time", return_value=claims["expires_at"]+1):
-                self.assertEqual(self.client.get(document, headers=self.owner).content, pdf)
-                self.assertEqual(self.client.get(export, headers=self.owner).content, pdf)
+                self.assertEqual(self.client.get(document, headers=self.owner).content, canonical)
+                self.assertEqual(self.client.get(export, headers=self.owner).content, canonical)
                 self.assertEqual(self.client.get(export, headers=self.other).status_code, 404)
                 from compatible_pdf import reusable_sources
                 from multimodal import intake
@@ -313,9 +353,13 @@ class MultimodalTests(unittest.TestCase):
                     self.assertFalse(report_jobs.run_next(conn))
             job = self.client.get("/api/analysis-jobs/"+one.json()["job_id"], headers=self.owner).json()
             document = f'/api/reports/{job["report_id"]}/cognitive-pdf'
-            self.assertEqual(self.client.get(document, headers=self.owner).content, pdf_a)
+            presentation = self.client.get(document, headers=self.owner)
+            self.assertEqual(presentation.status_code, 200, presentation.text)
+            self.assertNotEqual(presentation.content, pdf_a)
+            canonical_a = presentation.content
             self.assertEqual(self.client.get(document, headers=self.other).status_code, 404)
             replay, _, _ = draft(13, "a")
+            self.assertEqual(upload(canonical_a).status_code, 200)
             self.assertIn(source_a, [row["source_id"] for row in self.client.get(self.path,headers=self.owner).json()["history"]])
             self.assertEqual(self.client.post(self.path+"/cognitive-history/"+source_a,headers=self.owner).status_code,200)
             # Abandon is not a consent revocation. A recorded decline is.
@@ -323,6 +367,7 @@ class MultimodalTests(unittest.TestCase):
                 conn.execute("UPDATE assessment_sessions SET consent_status='declined' WHERE session_id=?", (origin_a,))
             draft(13, "a")
             self.assertEqual(upload(pdf_a).status_code,422)
+            self.assertEqual(upload(canonical_a).status_code,422)
             self.assertEqual(self.client.get(self.path,headers=self.owner).json()["history"],[])
             draft(11, "b-modified")
             self.assertEqual(upload(pdf_b).status_code,422)
@@ -531,11 +576,14 @@ class MultimodalTests(unittest.TestCase):
             collection = self.client.get(self.path, headers=self.owner).json()
             self.assertIn(source, [row["source_id"] for row in collection["history"]])
             history = self.path + "/cognitive-history/" + source
-            self.assertEqual(self.client.get(history + "/pdf", headers=self.owner).content, pdf)
+            browser_pdf = self.client.get(history + "/pdf", headers=self.owner).content
+            standalone_pdf = "/api/assessment-sessions/" + standalone["session_id"] + "/cognitive-pdf"
+            self.assertEqual(self.client.get(standalone_pdf, headers=self.owner).content, browser_pdf)
             self.assertEqual(self.client.post(history, headers=self.owner).status_code, 200)
             historical = snapshot()
             self.assertEqual(historical["behavior"], fresh["behavior"])
             self.assertEqual(self.client.post(route, headers=self.owner, json=encode(pdf)).status_code, 200)
+            self.assertEqual(self.client.post(route, headers=self.owner, json=encode(browser_pdf)).status_code, 200)
             self.assertEqual(snapshot(), historical)
             self.assertEqual(self.client.post(route, headers=self.other, json=encode(pdf)).status_code, 404)
             self.assertEqual(self.client.post(route, headers=self.owner, json=encode(pdf.replace(b"%PDF-1", b"%PDF-2", 1))).status_code, 422)
@@ -571,7 +619,7 @@ class MultimodalTests(unittest.TestCase):
             attempt_id = source.removeprefix("browser-proxy-")
             with closing(auth.db()) as conn, conn:
                 conn.execute("UPDATE multimodal_intake SET subject='self' WHERE session_id=?", (self.session_id,))
-                conn.execute("UPDATE behavioral_sessions SET cognitive_pdf=NULL WHERE session_id=?", (attempt_id,))
+                conn.execute("UPDATE behavioral_sessions SET cognitive_pdf=NULL,presentation_pdf_v3=NULL WHERE session_id=?", (attempt_id,))
             listing = self.client.get("/api/assessment-sessions", headers=self.owner).json()
             entry = next(row for row in listing if row["session_id"] == standalone["session_id"])
             self.assertEqual(entry["behavioral"]["attempt_id"], attempt_id)
@@ -726,13 +774,18 @@ class MultimodalTests(unittest.TestCase):
                     kind,status,report_id,email_delivery) VALUES
                     ('pdf-job',?,'owner','fixture','{}','1','multimodal','completed','pdf-report','pdf_attachment')""",
                            (self.session_id,))
-            pdf = b"%PDF-1.4\n%%EOF\n"
-            with closing(auth.db()) as db, patch.object(report_jobs, "render_pdf", return_value=pdf), patch.object(report_jobs, "send_email") as send:
+            pdf = b"%PDF-1.4\nCombined\n%%EOF\n"
+            cognitive = b"%PDF-1.4\nCognitive\n%%EOF\n"
+            with (closing(auth.db()) as db, patch.object(report_jobs, "render_pdf", return_value=pdf),
+                  patch("pdf_delivery.associated_cognitive_document", return_value=("ready", cognitive)),
+                  patch.object(report_jobs, "send_email") as send):
                 self.assertTrue(report_jobs.deliver_next(db))
                 self.assertFalse(report_jobs.deliver_next(db))
             send.assert_called_once()
             message = send.call_args.args[0]
             self.assertEqual(message["To"], "owner@example.invalid")
-            attachment, = list(message.iter_attachments())
-            self.assertEqual(attachment.get_content_type(), "application/pdf")
-            self.assertEqual(attachment.get_payload(decode=True), pdf)
+            combined_part, cognitive_part = list(message.iter_attachments())
+            self.assertEqual(combined_part.get_content_type(), "application/pdf")
+            self.assertEqual(combined_part.get_payload(decode=True), pdf)
+            self.assertEqual(cognitive_part.get_content_type(), "application/pdf")
+            self.assertEqual(cognitive_part.get_payload(decode=True), cognitive)

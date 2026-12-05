@@ -25,8 +25,9 @@ class PdfDeliveryTests(unittest.TestCase):
         CREATE TABLE analysis_runs(run_id,status);
         INSERT INTO analysis_runs VALUES ('1','completed');
         INSERT INTO classification_reports VALUES ('report','owner','1','assessment','{}','2026-01-01');
-        CREATE TABLE assessment_sessions(session_id,owner_user_id,participant_id,analysis_type,status,consent_status);
-        INSERT INTO assessment_sessions VALUES ('assessment','owner','participant','cognitive','behavior_completed','acknowledged');
+        CREATE TABLE assessment_sessions(session_id,owner_user_id,participant_id,analysis_type,status,consent_status,consent_data_json);
+        CREATE TABLE multimodal_intake(session_id,age,sex_male);
+        INSERT INTO assessment_sessions VALUES ('assessment','owner','participant','cognitive','behavior_completed','acknowledged','{}');
         CREATE TABLE behavioral_sessions(session_id,owner_user_id,participant_id,assessment_session_id,
                  status,completed_at,task_version,payload_json,created_at,cognitive_pdf);
         INSERT INTO behavioral_sessions VALUES ('old','owner','participant','assessment','completed','2026-01-01','fixture','{}',1,x'255044462d6f6c640a2525454f46');
@@ -38,22 +39,27 @@ class PdfDeliveryTests(unittest.TestCase):
             self.assertIsNone(pdf_delivery.saved_cognitive_pdf(self.db, "assessment", "other"))
             self.assertIsNone(pdf_delivery.saved_report_pdf(self.db, "report", "other", renderer))
             renderer.assert_not_called()
-        for table in ("behavioral_sessions", "classification_reports"):
-            self.assertNotIn(pdf_delivery.PRESENTATION, pdf_delivery._columns(self.db, table))
+        self.assertNotIn(pdf_delivery.COGNITIVE_PRESENTATION, pdf_delivery._columns(self.db, "behavioral_sessions"))
+        self.assertNotIn(pdf_delivery.PRESENTATION, pdf_delivery._columns(self.db, "classification_reports"))
 
     def test_exact_attempt_legacy_pdf_and_new_presentation(self):
         from cognitive_reuse import verify_browser_pdf
         revised = b"%PDF-new\n%ATTENDX-COGNITIVE-V1 old\nstartxref\n0\n%%EOF"
         original = self.db.execute("SELECT cognitive_pdf FROM behavioral_sessions WHERE session_id='old'").fetchone()[0]
+        self.db.execute("ALTER TABLE behavioral_sessions ADD COLUMN presentation_pdf_v2 BLOB")
+        earlier = revised.replace(b"%PDF-new", b"%PDF-v2")
+        self.db.execute("UPDATE behavioral_sessions SET presentation_pdf_v2=? WHERE session_id='old'", (earlier,))
         with (patch("cognitive_reuse.render_cognitive_pdf", return_value=revised) as renderer,
               patch("report_jobs.complete_tasks", return_value=True)):
             self.assertEqual(pdf_delivery.saved_cognitive_pdf(self.db, "assessment", "owner", attempt_id="old"), revised)
             self.assertEqual(pdf_delivery.saved_cognitive_pdf(self.db, "assessment", "owner", attempt_id="old"), revised)
             self.assertIsNone(pdf_delivery.saved_cognitive_pdf(self.db, "assessment", "owner", attempt_id="absent"))
-            renderer.assert_called_once_with("assessment", "old", {}, "2026-01-01", "fixture")
+            renderer.assert_called_once()
+            self.assertEqual(renderer.call_args.args, ("assessment", "old", {}, "2026-01-01", "fixture"))
+            self.assertEqual(renderer.call_args.kwargs["participant_id"], "participant")
         self.assertEqual(self.db.execute("SELECT cognitive_pdf FROM behavioral_sessions WHERE session_id='old'").fetchone()[0], original)
         source = {"source_id":"browser-proxy-old","source_kind":"browser"}
-        for pdf in (original, revised):
+        for pdf in (original, earlier, revised):
             self.assertEqual(verify_browser_pdf(self.db, {"owner_user_id":"owner"}, [source], pdf), source)
         self.assertIsNone(verify_browser_pdf(self.db, {"owner_user_id":"other"}, [], revised))
 
@@ -91,7 +97,7 @@ class PdfDeliveryTests(unittest.TestCase):
                                (cognitive,"attempt=bad/path"), (cognitive,"unrelated=on")):
                 self.assertIsNone(policy.match_route("GET", url, QueryParams(query)))
 
-    def test_cloud_adapter_only_allows_two_fixed_additive_migrations(self):
+    def test_cloud_adapter_only_allows_fixed_additive_migrations(self):
         # Inspect the adapter's real execute method without opening a live stream.
         import ast
         tree = ast.parse((OVERLAY / "turso_adapter.py").read_text())
@@ -104,6 +110,11 @@ class PdfDeliveryTests(unittest.TestCase):
         c = SimpleNamespace(in_transaction=True, _execute=lambda sql,args,write:(sql,write))
         for target in ("classification_reports", "behavioral_sessions"):
             self.assertTrue(namespace["execute"](c, f"ALTER TABLE {target} ADD COLUMN presentation_pdf_v2 BLOB")[1])
-        for sql in ("ALTER TABLE users ADD COLUMN extra BLOB","DROP TABLE classification_reports","PRAGMA table_info(users)"):
+        for sql in ("ALTER TABLE behavioral_sessions ADD COLUMN presentation_pdf_v3 BLOB",
+                    "ALTER TABLE amfn_behavior_sources ADD COLUMN presentation_pdf_v3 BLOB",
+                    "ALTER TABLE amfn_behavior_sources ADD COLUMN presentation_sha256_v3 TEXT"):
+            self.assertTrue(namespace["execute"](c, sql)[1])
+        for sql in ("ALTER TABLE users ADD COLUMN extra BLOB", "ALTER TABLE classification_reports ADD COLUMN presentation_pdf_v3 BLOB",
+                    "DROP TABLE classification_reports", "PRAGMA table_info(users)"):
             with self.assertRaises(sqlite3.NotSupportedError):
                 namespace["execute"](c, sql)
