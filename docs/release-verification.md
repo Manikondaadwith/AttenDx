@@ -148,3 +148,29 @@ matching the runtime's logged digest. Its text explicitly identified it as a
 synthetic test without participant data. The temporary arm was removed; the
 durable one-shot claim remains. This confirms current Gmail transport, not
 delivery of a new real assessment or future OAuth refresh-token longevity.
+
+## Signed historical source alias hotfix
+
+The previous release compared generated workspace participant aliases after
+verifying a signed source. As each workspace analysis receives a new alias, a
+repeat import of the same signed historical source for a minor could fail with
+a participant mismatch. The application also treated the original draft's
+cancelled status as an authorization failure even when consent remained
+acknowledged. An isolated regression reproduced the exact error.
+
+The narrow exception applies only to the existing, unchanged issuer-signed
+historical document after verifying its same-participant claim, owner, complete
+EEG and MRI hashes and sidecars, sex, age, acquisition, and authorization.
+The requested assessment must have acknowledged consent and retain the same
+self/other relationship. A prior abandoned draft with acknowledged consent is
+distinguished from a withdrawn or declined authorization. PDF import and
+History reuse share the check. Unsigned browser-task rules are unchanged.
+
+The verified one-file Space hotfix is `47bcafc9e68d49755b9ebd7ab1e58e0d8ddf02bd`,
+with rollback parent `909e0bf95d19e21ea0860aa7d02dd49508b06998` and source SHA-256
+`dc69fd1d31d1323adf0dc434dbda8c65b834a94f00bfa6c315d527c25f6d4a5b`.
+Frontend rollback: GitHub `efe571c22f7bc123d8ed38f8ede43b04e3b348aa` /
+Vercel `dpl_5io7BDtvZvZ1DVzGznj8trDVWDGX`. Tests: 82 Python passed, one
+existing cloud-only skip; 72 JavaScript passed; production build passed.
+No scientific files, recordings, report contents, or consent records are
+included in the deployment. Verify the Vercel production alias against main.

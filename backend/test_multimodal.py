@@ -216,6 +216,117 @@ class MultimodalTests(unittest.TestCase):
                     self.assertEqual(self.client.get(document, headers=self.owner).status_code, 404)
         self.assertFalse(self.client.get(self.path,headers=self.owner).json()["cognition_compatible"])
 
+    def test_historical_minor_repeat_on_fresh_alias_with_exact_signed_bundle(self):
+        import os
+        import time
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from compatible_pdf import HISTORICAL_ISSUER, HISTORICAL_MODE, bundle_binding, encode, sign_pdf
+        from model3_intake import recording_assets
+        from report_pdf import render_pdf
+
+        key = Ed25519PrivateKey.generate()
+        public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        now = int(time.time())
+        raw = render_pdf({"report_type":"verified_behavior_source", "session_id":"synthetic", "NIH7_Card":80, "NIH7_Flanker":85},
+                         "2026-01-01", "synthetic")
+        trials = [{"outcome": "hit", "rt": 512}] * 12 + [{"outcome": "correct rejection", "rt": None}] * 28
+
+        def draft(age, family):
+            self.session_id = self.client.post("/api/workspace-analyses", headers=self.owner,
+                json={"analysis_type":"multimodal"}).json()["session_id"]
+            self.path = f"/api/multimodal/{self.session_id}"
+            self.assertEqual(self.save_details(subject="other",use="existing",age=age,sex_male=1,
+                guardian_permission=True,assent=True,authorized_use=True,auto_report_email=False).status_code, 200)
+            self.fixture_recordings()
+            with closing(auth.db()) as conn, conn:
+                # Distinct isolated bundles. No participant data or model execution.
+                for modality in ("eeg", "mri"):
+                    conn.execute("UPDATE uploaded_assets SET validation_details_json=? WHERE session_id=? AND modality=?",
+                        (json.dumps({"primary_sha256": (family+modality)*8,
+                                     "sidecar_sha256": {"one":f"{family}-{modality}-sidecar"},
+                                     **({"declared_site_acquisition":"HBNsiteRU|HCP"} if modality=="mri" else {})}),
+                         self.session_id, modality))
+                session = conn.execute("SELECT * FROM assessment_sessions WHERE session_id=?",(self.session_id,)).fetchone()
+                return self.session_id, session["participant_id"], bundle_binding(recording_assets(conn, session))
+
+        def make_claims(age, recordings):
+            return {"issuer": HISTORICAL_ISSUER,"audience":"fixture-audience","owner_user_id":"owner",
+                    "sex_male":1,"recordings":recordings,"visit_verified":False,"source_mode":HISTORICAL_MODE,
+                    "same_participant_verified":True,"nih_score_kind":"hbn_release_nih7_age_adjusted",
+                    "research_use_authorized":True,"assessment_date":None,"expires_at":now+600,
+                    "mri_site_acquisition":"HBNsiteRU|HCP","saat_reference":"synthetic-S",
+                    "nih_reference":"synthetic-N","association_reference":"synthetic-I",
+                    "behavior":{"protocol":"HBN_ACE_SAAT","rt_representation":"original_HBN_source","age":age,
+                                "NIH7_Card":80,"NIH7_Flanker":85,"impulsive":trials,"sustained":trials}}
+
+        def upload(pdf):
+            return self.client.post(self.path+"/cognitive-pdf-import",headers=self.owner,
+                json={"pdf_base64":base64.b64encode(pdf).decode()})
+
+        with patch.dict(os.environ, {"ATTENDX_MODEL3_AUDIENCE":"fixture-audience",
+                                     "ATTENDX_MODEL3_ISSUER_KEYS":json.dumps({HISTORICAL_ISSUER:encode(public).decode()})}):
+            origin_a, alias_a, recordings_a = draft(13, "a")
+            claims_a = make_claims(13.62, recordings_a)
+            pdf_a = sign_pdf(raw, claims_a, key)
+            response = upload(pdf_a)
+            self.assertEqual(response.status_code, 200, response.text)
+            source_a = response.json()["collection"]["selected_cognitive_source_id"]
+            self.assertEqual(self.client.post(self.path+"/abandon",headers=self.owner).status_code,204)
+            with closing(auth.db()) as conn:
+                original = conn.execute("SELECT status,consent_status FROM assessment_sessions WHERE session_id=?", (origin_a,)).fetchone()
+                self.assertEqual(tuple(original), ("cancelled","acknowledged"))
+
+            origin_b, alias_b, recordings_b = draft(11, "b")
+            pdf_b = sign_pdf(raw, make_claims(11.7, recordings_b), key)
+            self.assertEqual(upload(pdf_a).status_code, 422)
+            response = upload(pdf_b)
+            self.assertEqual(response.status_code, 200, response.text)
+            source_b = response.json()["collection"]["selected_cognitive_source_id"]
+            self.assertNotEqual(source_a, source_b)
+            self.assertEqual(self.client.post(self.path+"/abandon",headers=self.owner).status_code,204)
+            _, repeated_b, _ = draft(11, "b")
+            self.assertNotEqual(alias_b, repeated_b)
+            response = upload(pdf_b)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["collection"]["selected_cognitive_source_id"], source_b)
+
+            session_a, repeated_a, _ = draft(13, "a")
+            self.assertNotEqual(alias_a, repeated_a)
+            self.assertEqual(upload(pdf_b).status_code, 422)
+            self.assertEqual(upload(sign_pdf(raw, dict(claims_a, owner_user_id="other"), key)).status_code,422)
+            self.assertEqual(upload(sign_pdf(raw, dict(claims_a, expires_at=now-1), key)).status_code,422)
+            self.assertEqual(upload(sign_pdf(raw, dict(claims_a, same_participant_verified=False), key)).status_code,422)
+            with patch.dict(os.environ, {"ATTENDX_MODEL3_ISSUER_KEYS":"{}"}):
+                self.assertEqual(upload(pdf_a).status_code,422)
+            response = upload(pdf_a)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["collection"]["selected_cognitive_source_id"], source_a)
+            with patch("model3_intake.runtime_blocker", return_value=None), patch("scientific_worker.run_scientific", return_value={"report_type":"amfn_model3","decision":"NoDX"}):
+                route = f"/api/analysis-sessions/{session_a}?expected_source={source_a}"
+                one = self.client.post(route,headers=self.owner)
+                two = self.client.post(route,headers=self.owner)
+                self.assertEqual(one.status_code,202,one.text)
+                self.assertEqual(one.json()["job_id"],two.json()["job_id"])
+                with closing(auth.db()) as conn:
+                    self.assertTrue(report_jobs.run_next(conn))
+                    self.assertFalse(report_jobs.run_next(conn))
+            job = self.client.get("/api/analysis-jobs/"+one.json()["job_id"], headers=self.owner).json()
+            document = f'/api/reports/{job["report_id"]}/cognitive-pdf'
+            self.assertEqual(self.client.get(document, headers=self.owner).content, pdf_a)
+            self.assertEqual(self.client.get(document, headers=self.other).status_code, 404)
+            replay, _, _ = draft(13, "a")
+            self.assertIn(source_a, [row["source_id"] for row in self.client.get(self.path,headers=self.owner).json()["history"]])
+            self.assertEqual(self.client.post(self.path+"/cognitive-history/"+source_a,headers=self.owner).status_code,200)
+            # Abandon is not a consent revocation. A recorded decline is.
+            with closing(auth.db()) as conn, conn:
+                conn.execute("UPDATE assessment_sessions SET consent_status='declined' WHERE session_id=?", (origin_a,))
+            draft(13, "a")
+            self.assertEqual(upload(pdf_a).status_code,422)
+            self.assertEqual(self.client.get(self.path,headers=self.owner).json()["history"],[])
+            draft(11, "b-modified")
+            self.assertEqual(upload(pdf_b).status_code,422)
+
     def test_unverified_original_source_never_becomes_eligible(self):
         self.assertEqual(self.save_details().status_code, 200)
         eeg, mri = self.fixture_recordings()

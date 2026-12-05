@@ -1,6 +1,6 @@
 {
-  "base_revision": "a5949297515b0d925627186a3b68a3ded80e71d4",
-  "commit_message": "Preserve exact cognitive documents and simplify authorized report delivery",
+  "base_revision": "909e0bf95d19e21ea0860aa7d02dd49508b06998",
+  "commit_message": "Restore exact signed historical cognitive source reuse",
   "hashes": {
     "account_delete.py": "7f5f87206d109649bc5d551fef460a9866a7938f1e08f8947c191bf84d16b8ee",
     "amfn/pipeline.py": "c6f17700a6dc8d3953a450ac5e24315a6256d3e3a0033e2faf318c511e1f3047",
@@ -13,7 +13,7 @@
     "cognitive_mail.py": "87a7001f93a580be4072a55820045489caffa9606a84101fa44f299c8a1479e5",
     "cognitive_reuse.py": "e8bc4d0ba6ea59031156755ad184fc62a2270dd5b55ff027bebafc5c675db3bc",
     "cognitive_statistics.py": "e849d619f8fb6b12fd3720f0f4d7cfcbc2c843527fa76a1ba2d8e4ef76537d71",
-    "compatible_pdf.py": "7103a82bdca5b507136c9ca3960d974211fdf85cfed7f07e6f887d436fa7e1b3",
+    "compatible_pdf.py": "dc69fd1d31d1323adf0dc434dbda8c65b834a94f00bfa6c315d527c25f6d4a5b",
     "focus_checkpoints.py": "8fc7d3ed128d311046ebeae1f239a99d7fb534639e02d0ae52907a2cf6f21638",
     "gmail_probe.py": "f8fec1a130d66b34d500d254550a5ad240b649ff307675ae926f20a18da8e573",
     "gmail_transport.py": "0448eb62ba333c0be090e8299dbde696dcf13c4ad27c483505dd332a7243fdc9",
@@ -39,16 +39,6 @@
   },
   "space": "manikondaadwith/attendx-backend",
   "updated_files": [
-    "app.py",
-    "assessment_policy.py",
-    "cognitive_reuse.py",
-    "compatible_pdf.py",
-    "gmail_probe.py",
-    "mail_delivery.py",
-    "model3_intake.py",
-    "multimodal.py",
-    "participants.py",
-    "pdf_delivery.py",
-    "report_jobs.py"
+    "compatible_pdf.py"
   ]
 }
