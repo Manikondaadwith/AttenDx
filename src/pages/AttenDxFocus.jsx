@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Brain, Check, Download, Pause, RotateCcw } from "lucide-react";
 import { RESEARCH_FOCUS_VERSION, researchSaatWindow, completedFocusTasks, TASKS, focusPlans, focusEvent, summarizeFocus } from "../features/focusProtocol.js";
-import { claimFocusCheckpoint, discardFocusCheckpoint, downloadCognitiveReport, getCognitivePdf, listFocusCheckpoints, saveFocusAttempt, startFocusCheckpoint, updateFocusCheckpoint } from "../services/participantRepository.js";
+import { claimFocusCheckpoint, discardFocusCheckpoint, downloadCognitiveReport, getCognitivePdf, getAssessmentSession, listFocusCheckpoints, saveFocusAttempt, startFocusCheckpoint, updateFocusCheckpoint } from "../services/participantRepository.js";
 import "./attendx-focus.css";
 
 const lessons = [
@@ -51,27 +51,72 @@ const nice=(value,unit)=>Number.isFinite(value)?`${Math.round(value)}${unit}`:"U
 const ratio=value=>Number.isFinite(value)?nice(value*100,"%"):"Unavailable";
 
 // ATTENDX_AUTO_ANALYSIS_V1
-function Results({ data, assessmentId, pdf, linked, saving, error, onRetry, onDownload, onDone, onDiscard }) {
+function Results({ data, assessmentId, pdf, linked, saving, error, onRetry, onDownload, onDone, onDiscard, saved = false }) {
   const totals=data.saat?.totals;
   const metrics=[
     ["SAAT target hit rate", ratio(totals?.hitRate)], ["Median SAAT hit time",Number.isFinite(totals?.medianReactionTimeMs)?nice(totals.medianReactionTimeMs," ms"):"Not measured"],
     ["Flanker accuracy",ratio(data.flanker?.attendx_flanker_accuracy_overall)],
     ["Card Sort accuracy",ratio(data.card_sort?.attendx_dccs_accuracy_overall)],
   ];
-  return <Dialog label="Assessment results" className="focus-results" onDismiss={()=>onDone(false)}>
+  const content=<>
     <StimulusArt report/>
     <p className="focus-kicker">Assessment complete</p><h2>Your performance.</h2>
     {assessmentId && <p className="focus-detail">Assessment {assessmentId}</p>}
     <dl>{metrics.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     {totals && <p className="focus-detail">{totals.omissions} missed targets · {totals.falseAlarms} false alarms</p>}
-    {saving && <p role="status">Saving your assessment…</p>}
+    {saving && <p role="status">{saved?"Preparing your PDF…":"Saving your assessment…"}</p>}
     {error && <p role="alert">{error} <button className="focus-link" onClick={onRetry}>Retry</button></p>}
     <div className="focus-actions">
       <button className={linked?"focus-secondary":"focus-primary"} disabled={saving || Boolean(onDiscard) || (!assessmentId)} onClick={onDownload}><Download size={16}/> Download PDF</button>
-      <button className={linked?"focus-primary":"focus-secondary"} disabled={saving || Boolean(onDiscard)} onClick={()=>onDone(true)}>{linked?"Continue to analysis":"Done"}{linked && <ArrowRight size={16}/>}</button>
+      <button className={linked?"focus-primary":"focus-secondary"} disabled={saving || Boolean(onDiscard)} onClick={()=>onDone(true)}>{linked?"Continue to analysis":saved?"Analysis History":"Done"}{linked && <ArrowRight size={16}/>}</button>
     </div>
     {onDiscard && <button className="focus-link focus-detail" onClick={onDiscard}>Continue later</button>}
-  </Dialog>;
+  </>;
+  if (saved) return <section className="focus-results focus-saved-results" aria-label="Saved cognitive assessment results">{content}</section>;
+  return <Dialog label="Assessment results" className="focus-results" onDismiss={()=>onDone(false)}>{content}</Dialog>;
+}
+
+export function SavedCognitiveReport({ sessionId, attemptId, onBack, onSessionExpired }) {
+  const [session, setSession] = useState(null);
+  const [error, setError] = useState("");
+  const [downloadError, setDownloadError] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const expired = useRef(onSessionExpired);
+  expired.current = onSessionExpired;
+  useEffect(() => {
+    let active = true;
+    setError("");
+    setSession(null);
+    getAssessmentSession(sessionId, attemptId).then(data => {
+      if (!active) return;
+      if (data.analysis_type !== "cognitive" || !data.behavioral?.report_available) {
+        setError("This cognitive report is not available for this account.");
+        return;
+      }
+      setSession(data);
+    }).catch(reason => {
+      if (!active) return;
+      if (reason.status === 401) return expired.current?.();
+      setError(reason.status === 403 || reason.status === 404 ? "This cognitive report is not available for this account." : "Could not open the report. Try again.");
+    });
+    return () => { active = false; };
+  }, [sessionId, attemptId, attempt]);
+  async function download() {
+    if (downloading) return;
+    setDownloading(true); setDownloadError("");
+    try { await downloadCognitiveReport(sessionId, undefined, attemptId); }
+    catch (reason) { if (reason.status === 401) expired.current?.(); else setDownloadError(reason.message); }
+    finally { setDownloading(false); }
+  }
+  if (!session) return <section className="ad-work-entry"><h2>Saved cognitive report</h2>
+    {error ? <p role="alert">{error}</p> : <p role="status">Opening your report…</p>}
+    {error && <button type="button" className="secondary-button" onClick={() => setAttempt(n=>n+1)}>Retry</button>}
+    <button type="button" className="text-button" onClick={onBack}>Analysis History</button>
+  </section>;
+  const {saat, focus, rule_shift} = session.behavioral;
+  return <Results data={{saat, flanker:focus, card_sort:rule_shift}} assessmentId={sessionId}
+    saved saving={downloading} error={downloadError} onRetry={download} onDownload={download} onDone={onBack}/>;
 }
 
 function FocusBrand({ className="" }) {
@@ -142,7 +187,7 @@ function AssessmentProgress({ startedAt, priorElapsed, completed, taskCompleted,
   </dl>;
 }
 
-export default function AttenDxFocus({ parent, linked=false, onCreate, onActivityChange, onSaved, onDone, onResumeLinked, autoReportEmail=true }) {
+export default function AttenDxFocus({ parent, linked=false, onCreate, onActivityChange, onSaved, onDone, onResumeLinked }) {
   const [phase,setPhase]=useState(parent?.behavioral?.report_available && !linked?"results":"landing");
   const [taskIndex,setTask]=useState(0);
   const [trialIndex,setTrial]=useState(0);
@@ -598,9 +643,9 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
       <p className="focus-detail">{minor
         ? "A guardian must manage this assessment. Cross-assessment reuse is restricted for minors."
         : "Starting confirms you are taking the assessment yourself and agree to take part."}</p>
-      <p className="focus-detail">Your report is saved to your account. {autoReportEmail
-        ? "When email delivery is available and the required consent is recorded, we can notify your verified address. The email may contain a secure sign-in link instead of a PDF attachment."
-        : "Automatic report email is off for new assessments in this browser."}</p>
+      <details className="focus-detail"><summary>Report privacy and notifications</summary>
+        <p>Reports are saved to your account. If notifications are on in Account Settings, your verified address receives a notification when delivery is available. Reports for minors are available through a secure sign-in link.</p>
+      </details>
     </>}
     {linked && phase!=="results" && <button className="focus-link" onClick={onDone}>Back to analysis</button>}
     {phase!=="results" && error && <p role="alert">{error}</p>}

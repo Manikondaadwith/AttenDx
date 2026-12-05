@@ -102,7 +102,7 @@ def gateway_check():
     with closing(db()) as conn:
         if conn.execute('SELECT 1').fetchone()[0] != 1:
             raise RuntimeError('Database check failed')
-    return {'status':'PASS','gateway':'PASS','turso':'PASS','owner_auth_pilot':False,'account_limit':20,'uploads_enabled':__import__('recording_uploads').enabled(),'report_worker_enabled':runtime_blocker() is None}
+    return {'status':'PASS','gateway':'PASS','turso':'PASS','owner_auth_pilot':False,'account_limit':20,'uploads_enabled':__import__('recording_uploads').enabled(),'report_worker_enabled':runtime_blocker() is None,'email_worker_running':email_worker_running()}
 
 @outer.get('/api/deployment-check')
 def deployment_check():

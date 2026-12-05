@@ -1,6 +1,6 @@
 # Research source and reproducibility
 
-AttenDx implements the frozen AMFN Model 3 model described in **Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification**. This repository documents the research workflow and deploys a fixed model. It is not a self-contained training release.
+AttenDx implements the frozen AMFN Model 3 model described in **Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification**. This repository documents the research workflow and deploys a fixed model. It is not a self-contained training release. See the [approved model architecture](../public/assets/amfn-model-architecture.png) for the frozen EEG, MRI, and cognitive score paths and their late fusion. The [software system architecture](../docs/diagrams/system-architecture.svg) is a separate figure.
 
 ## What is in Git
 

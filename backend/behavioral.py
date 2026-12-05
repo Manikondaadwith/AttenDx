@@ -1,5 +1,6 @@
 """Versioned task records linked to researcher-owned assessment sessions."""
 import json
+import logging
 import sqlite3
 import time
 from typing import Any
@@ -128,10 +129,18 @@ def save_session(request: BehavioralSession, authorization: str | None = Header(
                 or request.task_version in LIVE_FOCUS_VERSIONS):
             from cognitive_reuse import render_cognitive_pdf
             if complete_tasks(request.data, request.task_version) and request.completed_at:
-                pdf = render_cognitive_pdf(request.assessment_session_id, request.session_id, request.data,
-                                           request.completed_at, request.task_version)
-                conn.execute("UPDATE behavioral_sessions SET cognitive_pdf=? WHERE session_id=? AND owner_user_id=?",
-                             (pdf, request.session_id, user["user_id"]))
+                try:
+                    pdf = render_cognitive_pdf(request.assessment_session_id, request.session_id, request.data,
+                                               request.completed_at, request.task_version)
+                except Exception as exc:
+                    # Keep the completed assessment intact. The independent mail
+                    # worker and owner PDF endpoint can render a missing copy.
+                    logging.getLogger("attendx.behavioral").warning(
+                        "Cognitive PDF preparation deferred (%s)", type(exc).__name__)
+                else:
+                    conn.execute("""UPDATE behavioral_sessions SET cognitive_pdf=?
+                        WHERE session_id=? AND owner_user_id=? AND cognitive_pdf IS NULL""",
+                                 (pdf, request.session_id, user["user_id"]))
                 if assessment["analysis_type"] == "cognitive":
                     from cognitive_mail import enqueue_cognitive_mail
                     enqueue_cognitive_mail(conn, request.assessment_session_id, request.session_id, user["user_id"], assessment["consent_data_json"])

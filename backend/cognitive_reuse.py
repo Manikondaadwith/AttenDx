@@ -155,7 +155,9 @@ def verify_browser_pdf(conn, session, sources, pdf):
     if not source:
         return None
     canonical = stored_browser_pdf(conn, session["owner_user_id"], attempt) if source else None
-    if not canonical or not hmac.compare_digest(canonical, pdf):
+    from pdf_delivery import cognitive_presentations
+    if not any(hmac.compare_digest(issued, pdf) for issued in
+               ((canonical,) if canonical else ()) + cognitive_presentations(conn, session["owner_user_id"], attempt)):
         raise HTTPException(422, "This PDF was changed or cannot be matched to these recordings and your account.")
     return source
 

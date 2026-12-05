@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { candidates, cohorts, negativePredictiveValue, researchPaperTitle, recordingStatus, selectedResearchModel } from "./evidence.js";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { candidates, cohorts, negativePredictiveValue, researchModelName, researchPaperTitle, recordingStatus, selectedResearchModel } from "./evidence.js";
 
 test("candidate architecture and metrics stay bound to the exact frozen recipe", () => {
   assert.deepEqual(candidates.map(candidate => candidate.id), [
@@ -24,7 +26,15 @@ test("the research brief uses the official paper title", () => {
   assert.equal(researchPaperTitle, "Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification");
 });
 
-test("the public brief uses Model 3 with its frozen threshold and aggregate results", () => {
+test("the research brief uses the manuscript model name and exact approved PNG", () => {
+  assert.equal(researchModelName, "Attention-free Multimodal Fusion Network (AMFN)");
+  const approved = readFileSync(new URL("../../public/assets/amfn-model-architecture.png", import.meta.url));
+  assert.equal(createHash("sha256").update(approved).digest("hex"), "807977aa0346854938b67ba2b7a54bd2097a208c50499e3eb413d2b89cd6fb4a");
+  assert.equal(approved.readUInt32BE(16), 1500);
+  assert.equal(approved.readUInt32BE(20), 813);
+});
+
+test("the public brief uses AMFN's frozen threshold and aggregate results", () => {
   const model = selectedResearchModel;
   assert.equal(model.id, "SHRINK__EEG_A__MRI_VBM__BEH_E+BEH_F@@BALANCED");
   assert.equal(model.threshold.standardized, -0.5979124618052899);

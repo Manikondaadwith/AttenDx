@@ -143,10 +143,10 @@ def save_details(session_id: str, body: Details, authorization: str | None = Hea
         conn.execute("""INSERT INTO multimodal_intake(session_id,subject,age,sex_male,use,email_delivery)
             VALUES (?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET subject=excluded.subject,age=excluded.age,
             sex_male=excluded.sex_male,use=excluded.use,
-            email_delivery=CASE WHEN multimodal_intake.email_delivery='pdf_attachment'
-                AND ?=0 THEN 'secure_link' ELSE multimodal_intake.email_delivery END,revision=revision+1""",
-            (session_id, body.subject, body.age, body.sex_male, body.use, mode,
-             int(body.subject == "self" and body.age >= 18 and attachments_allowed())))
+            email_delivery=CASE WHEN excluded.email_delivery='disabled' THEN 'disabled'
+                WHEN multimodal_intake.email_delivery='pdf_attachment' AND excluded.email_delivery='secure_link'
+                THEN 'secure_link' ELSE multimodal_intake.email_delivery END,revision=revision+1""",
+            (session_id, body.subject, body.age, body.sex_male, body.use, mode))
         conn.execute("""UPDATE assessment_sessions SET consent_status='acknowledged',consent_recorded_at=?,
             consent_data_json=?,updated_at=? WHERE session_id=?""", (marked_at, json.dumps(permission), int(time.time()), session_id))
         return collection(conn, owned_session(conn, session_id, owner), owner)

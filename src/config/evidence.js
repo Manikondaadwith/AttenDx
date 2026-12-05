@@ -1,6 +1,7 @@
 import candidates from "./frozenCandidates.json" with { type: "json" };
 
 export { candidates };
+export const researchModelName = "Attention-free Multimodal Fusion Network (AMFN)";
 export const researchPaperTitle = "Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification";
 
 export function negativePredictiveValue({ TN, FN }) {

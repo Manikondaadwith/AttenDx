@@ -30,6 +30,13 @@ class Cursor:
     def fetchone(self): return next(self.rows, None)
     def fetchall(self): return list(self.rows)
 
+# Only these fixed additive presentation migrations are allowed in addition
+# to ordinary writes. No arbitrary schema changes or new PRAGMA are enabled.
+_PDF_CACHE_MIGRATIONS = frozenset({
+    "ALTER TABLE CLASSIFICATION_REPORTS ADD COLUMN PRESENTATION_PDF_V2 BLOB",
+    "ALTER TABLE BEHAVIORAL_SESSIONS ADD COLUMN PRESENTATION_PDF_V2 BLOB",
+})
+
 class Connection:
     def __init__(self, stream_factory=Stream):
         self.stream = stream_factory()
@@ -66,7 +73,7 @@ class Connection:
             return cursor
         if command in ('COMMIT','ROLLBACK'):
             raise sqlite3.NotSupportedError('use commit or rollback methods')
-        write = command in ('INSERT','UPDATE','DELETE','REPLACE')
+        write = command in ('INSERT','UPDATE','DELETE','REPLACE') or sql.strip().upper() in _PDF_CACHE_MIGRATIONS
         if not write and command not in ('SELECT','PRAGMA'):
             raise sqlite3.NotSupportedError('unsupported SQL in guarded adapter')
         if command == 'PRAGMA' and sql.strip().upper() not in ('PRAGMA FOREIGN_KEYS=ON','PRAGMA FOREIGN_KEYS','PRAGMA FOREIGN_KEY_CHECK'):

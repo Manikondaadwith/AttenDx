@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import Response
 from report_pdf import render_pdf
+from pdf_delivery import pdf_headers, saved_cognitive_pdf, saved_report_pdf
 from pydantic import BaseModel, Field
 
 from auth import db, user_from_token
@@ -54,12 +55,24 @@ def participant_id_exists(conn, participant_id: str) -> bool:
     return conn.execute("SELECT 1 FROM participants WHERE participant_id=?", (participant_id,)).fetchone() is not None
 
 
-def session_summary(conn, session_id: str, user_id: str):
+def session_summary(conn, session_id: str, user_id: str, *, attempt=None):
     session = conn.execute("SELECT * FROM assessment_sessions WHERE session_id=? AND owner_user_id=?", (session_id, user_id)).fetchone()
     if not session:
         raise HTTPException(status_code=404, detail="Assessment session was not found.")
     assets = conn.execute("SELECT asset_id,modality,original_filename,size_bytes,uploaded_at,upload_status,validation_status,processing_status,validation_details_json FROM uploaded_assets WHERE session_id=? AND owner_user_id=? ORDER BY uploaded_at", (session_id, user_id)).fetchall()
-    behavior = conn.execute("SELECT status,task_version,completed_at,payload_json FROM behavioral_sessions WHERE assessment_session_id=? AND owner_user_id=? ORDER BY (status='completed') DESC,created_at DESC,rowid DESC LIMIT 1", (session_id, user_id)).fetchone()
+    if attempt is None:
+        behavior = conn.execute("SELECT status,task_version,completed_at,payload_json FROM behavioral_sessions WHERE assessment_session_id=? AND owner_user_id=? ORDER BY (status='completed') DESC,created_at DESC,rowid DESC LIMIT 1", (session_id, user_id)).fetchone()
+    else:
+        from cognitive_reuse import ATTEMPT
+        if (not ATTEMPT.fullmatch(attempt) or session["analysis_type"] != "cognitive"
+                or session["status"] == "cancelled" or session["consent_status"] != "acknowledged"):
+            raise HTTPException(404, "Cognitive report was not found.")
+        behavior = conn.execute("""SELECT status,task_version,completed_at,payload_json FROM behavioral_sessions
+            WHERE session_id=? AND assessment_session_id=? AND owner_user_id=? AND participant_id=?
+            AND status='completed' AND completed_at IS NOT NULL""",
+            (attempt, session_id, user_id, session["participant_id"])).fetchone()
+        if not behavior or not complete_tasks(json.loads(behavior["payload_json"]), behavior["task_version"]):
+            raise HTTPException(404, "Cognitive report was not found.")
     job = conn.execute("SELECT * FROM report_jobs WHERE session_id=? AND owner_user_id=? ORDER BY created_at DESC LIMIT 1", (session_id, user_id)).fetchone()
     return serialize_session(session, assets, behavior, public_job(job, conn))
 
@@ -184,31 +197,19 @@ def create_workspace_analysis(request: AnalysisCreate, authorization: str | None
 
 
 @router.get("/api/assessment-sessions/{session_id}/cognitive-pdf")
-def download_cognitive_pdf(session_id: str, authorization: str | None = Header(default=None)):
+def download_cognitive_pdf(session_id: str, authorization: str | None = Header(default=None),
+                           preview: bool = False, attempt: str | None = None):
+    from cognitive_reuse import ATTEMPT
     owner = current_user(authorization)["user_id"]
+    if attempt is not None and not ATTEMPT.fullmatch(attempt):
+        raise HTTPException(404, "Cognitive report was not found.")
     conn = db()
     try:
-        row = conn.execute("""SELECT b.session_id AS attempt_id,b.payload_json,b.completed_at,b.task_version,b.cognitive_pdf
-            FROM behavioral_sessions b JOIN assessment_sessions s ON s.session_id=b.assessment_session_id
-            WHERE s.session_id=? AND s.owner_user_id=? AND b.owner_user_id=? AND b.status='completed'
-            AND s.consent_status='acknowledged' AND b.participant_id=s.participant_id
-            ORDER BY b.created_at DESC,b.rowid DESC LIMIT 1""", (session_id, owner, owner)).fetchone()
-        if not row or not row["completed_at"]:
-            raise HTTPException(404, "Cognitive report was not found.")
-        data = json.loads(row["payload_json"])
-        if not complete_tasks(data, row["task_version"]):
-            raise HTTPException(404, "Cognitive report was not found.")
-        pdf = row["cognitive_pdf"]
+        pdf = saved_cognitive_pdf(conn, session_id, owner, attempt_id=attempt)
         if pdf is None:
-            from cognitive_reuse import render_cognitive_pdf
-            pdf = render_cognitive_pdf(session_id, row["attempt_id"], data, row["completed_at"], row["task_version"])
-            with conn:
-                conn.execute("""UPDATE behavioral_sessions SET cognitive_pdf=?
-                    WHERE session_id=? AND owner_user_id=? AND cognitive_pdf IS NULL""", (pdf, row["attempt_id"], owner))
-                pdf = conn.execute("SELECT cognitive_pdf FROM behavioral_sessions WHERE session_id=? AND owner_user_id=?",
-                                   (row["attempt_id"], owner)).fetchone()["cognitive_pdf"]
+            raise HTTPException(404, "Cognitive report was not found.")
         return Response(pdf, media_type="application/pdf",
-                        headers={"Content-Disposition": 'attachment; filename="AttenDx-cognitive-report.pdf"'})
+                        headers=pdf_headers("AttenDx-cognitive-report.pdf", preview))
     finally:
         conn.close()
 
@@ -265,11 +266,11 @@ def session_summaries(conn, owner):
 
 
 @router.get("/api/assessment-sessions/{session_id}")
-def get_assessment_session(session_id: str, authorization: str | None = Header(default=None)):
+def get_assessment_session(session_id: str, authorization: str | None = Header(default=None), attempt: str | None = None):
     user = current_user(authorization)
     conn = db()
     try:
-        return session_summary(conn, session_id, user["user_id"])
+        return session_summary(conn, session_id, user["user_id"], attempt=attempt)
     finally:
         conn.close()
 
@@ -435,19 +436,15 @@ def enrich_original_nih_display(conn, row, report_id, report):
 
 
 @router.get("/api/reports/{report_id}/pdf")
-def download_report_pdf(report_id: str, authorization: str | None = Header(default=None)):
-    user = current_user(authorization)
+def download_report_pdf(report_id: str, authorization: str | None = Header(default=None), preview: bool = False):
+    owner = current_user(authorization)["user_id"]
     conn = db()
     try:
-        row = conn.execute("""SELECT r.report_json,r.created_at,r.session_id,r.owner_user_id FROM classification_reports r
-            JOIN analysis_runs a ON a.run_id=r.run_id AND a.status='completed'
-            WHERE r.report_id=? AND r.owner_user_id=?""", (report_id, user["user_id"])).fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="Report not found.")
-        report = enrich_original_nih_display(conn, row, report_id, json.loads(row["report_json"]))
-        from report_visual_api import artifact_folder
-        content = render_pdf(report, row["created_at"], report_id, artifact_folder(conn,row,report))
-        return Response(content, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="AttenDx-session-report.pdf"', "Cache-Control": "private, no-store"})
+        pdf = saved_report_pdf(conn, report_id, owner, render_pdf)
+        if pdf is None:
+            raise HTTPException(404, "Report not found.")
+        return Response(pdf, media_type="application/pdf",
+                        headers=pdf_headers("AttenDx-report.pdf", preview))
     finally:
         conn.close()
 

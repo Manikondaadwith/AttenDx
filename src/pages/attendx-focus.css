@@ -120,3 +120,6 @@
   color: inherit;
   font: inherit;
 }
+
+.focus-saved-results { max-width: 38rem; margin: 1rem auto; padding: clamp(16px, 4vw, 28px); background: #fffdf9; border: 1px solid #e3d5c8; border-radius: 16px; }
+.focus-saved-results > svg { display: block; max-width: 100%; margin: 0 auto 8px; }

@@ -6,6 +6,7 @@ import { ArrowUpRight, Layers, X } from "lucide-react";
 import AccountSettings from "./components/AccountSettings.jsx";
 import Login from "./pages/Login.jsx";
 import { reportHref } from "./pages/multimodalState.js";
+import { reportLinkKey, reportLinkTarget } from "./services/reportLinks.js";
 import { useMultimodalJobs } from "./services/useMultimodalJobs.js";
 import Overview, { StartButton, WorkspaceLoading, cognitiveHistory } from "./pages/Overview.jsx";
 import { WorkspaceSidebar, WorkspaceTopbar } from "./components/WorkspaceNavigation.jsx";
@@ -23,6 +24,8 @@ const loadFocus = () => import("./pages/AttenDxFocus.jsx");
 const loadEvidenceBrief = () => import("./pages/EvidenceBrief.jsx");
 const Multimodal = lazy(loadMultimodal);
 const AttenDxFocus = lazy(loadFocus);
+const SavedCognitiveReport = lazy(() => loadFocus().then(module => ({default:module.SavedCognitiveReport})));
+const ReportPdfLink = lazy(() => import("./pages/ReportPdfLink.jsx"));
 const loadAnalysis = () => import("./pages/Analysis.jsx");
 const Analysis = lazy(loadAnalysis);
 const Reports = lazy(loadReports);
@@ -34,6 +37,7 @@ const workspaceImports = {
   "Analysis History": loadReports,
   Analysis: loadAnalysis,
   "Cognitive assessment": loadFocus,
+  "Cognitive report": loadFocus,
   "Research Brief": loadEvidenceBrief,
 };
 
@@ -51,13 +55,14 @@ const pageKeys = Object.fromEntries(Object.entries(routes).map(([key,page])=>[pa
 function targetFromUrl() {
   const params = new URLSearchParams(window.location.search);
   if (params.has("research-brief")) return {page:"Research Brief", id:null};
-  if (params.get("analysis-report")) return {page:"Analysis", id:params.get("analysis-report")};
+  const report = reportLinkTarget(params);
+  if (report) return report;
   if (params.get("analysis-job")) return {page:"Analysis progress", id:params.get("analysis-job")};
   const route = params.get("workspace");
   return {page:Object.hasOwn(routes,route) ? routes[route] : "Overview", id:params.get("analysis")};
 }
 
-function SignedIn({account, onSignOut}) {
+function SignedIn({account, onSignOut, onSessionExpired}) {
   // ATTENDX_AUTO_ANALYSIS_V1
   const [target, setTarget] = useState(targetFromUrl);
   const [tourActive,setTourActive]=useState(()=>pendingTour(account.userId,localStorage));
@@ -74,7 +79,7 @@ function SignedIn({account, onSignOut}) {
     localStorage.setItem(reportEmailKey,enabled?"on":"off");setAutoReportEmail(enabled);
   }
   const sessionRefreshes=useRef(new Map());
-  const {page,id} = target;
+  const {page,id,kind,attemptId} = target;
   const [workspace, setWorkspace] = useState(null);
   const [entry, setEntry] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -94,12 +99,14 @@ function SignedIn({account, onSignOut}) {
   const active = workspace?.sessions.find(session=>session.session_id===id);
   const user = {...account, name:entry?.profile?.name || account.name};
 
-  const navigate = useCallback((next, key=null, replace=false) => {
+  const navigate = useCallback((next, key=null, replace=false, nextAttempt=null) => {
     const url = new URL(window.location.href);
-    for (const param of ["analysis-report", "analysis-job", "research-brief", "workspace", "analysis"]) url.searchParams.delete(param);
+    for (const param of ["analysis-report", "cognitive-report", "download", "attempt", "analysis-job", "research-brief", "workspace", "analysis"]) url.searchParams.delete(param);
     url.hash = "";
     if(next==="Research Brief") url.searchParams.set("research-brief","");
-    if(next==="Analysis" && key) url.searchParams.set("analysis-report",key);
+    const reportKind = next === "Analysis" ? "multimodal" : next === "Cognitive report" ? "cognitive" : null;
+    if(reportKind && key) url.searchParams.set(reportLinkKey(reportKind), key);
+    if(reportKind === "cognitive" && nextAttempt) url.searchParams.set("attempt", nextAttempt);
     if(next==="Analysis progress" && key) url.searchParams.set("analysis-job",key);
     if(pageKeys[next]) {
       url.searchParams.set("workspace", pageKeys[next]);
@@ -109,7 +116,7 @@ function SignedIn({account, onSignOut}) {
     prefetchWorkspacePage(next);
     if(next==="Analysis"&&key)prefetchAnalysisReport(key);
     if(next==="Multimodal analysis"&&key)prefetchMultimodal(key);
-    setInitialCollection(null); setMenu(false); setError(""); setTarget({page:next,id:key});
+    setInitialCollection(null); setMenu(false); setError(""); setTarget({page:next,id:key,attemptId:reportKind === "cognitive" ? nextAttempt : null});
   },[]);
   useEffect(()=>{
     const back = ()=>{setInitialCollection(null);setMenu(false);setTarget(targetFromUrl());};
@@ -299,7 +306,7 @@ function SignedIn({account, onSignOut}) {
   function pageIntent(next){prefetchWorkspacePage(next);if(next==="Multimodal analysis")prefetchMultimodal(resumableSession?.session_id);}
   const activeJob=multimodalJobs.jobs[id]||active?.analysis_job;
   const amoebaStage=page==="Analysis"?"report_ready":page==="Multimodal analysis"?(activeJob?.status==="running"?"processing":activeJob?.status==="completed"?"report_ready":activeJob?.status==="queued"?"queued":liveView?.id===id?liveView.stage:null):null;
-  const openCognitive=analysisId=>navigate("Tasks",analysisId);
+  const openCognitive=analysisId=>navigate("Cognitive report",analysisId);
   const cognitiveSessions=cognitiveHistory(workspace.sessions,workspace.reports);
   const missing=<div className="ad-work-entry"><h2>Analysis unavailable</h2><p>Open an analysis from your workspace.</p><StartButton onClick={()=>navigate("Overview")}>Back to Overview</StartButton></div>;
   function chooseWorkspacePage(next) {
@@ -325,7 +332,7 @@ function SignedIn({account, onSignOut}) {
       onCreate={()=>createAnalysis("multimodal")} initialCollection={initialCollection} onActivate={(sessionId,collection)=>{navigate("Multimodal analysis",sessionId,true);setInitialCollection(collection);}}
       autoReportEmail={autoReportEmail} onRecordingSaved={mergeRecording} onLiveStage={updateLiveStage} onSessionChanged={refreshSession} onTasks={sessionId=>navigate("Multimodal tasks",sessionId)}
       onHistory={()=>navigate("Analysis History")} onStartNew={()=>start("multimodal")} onOpenReport={openReport} onJob={multimodalJobs.watch}/>,
-    "Cognitive assessment":<AttenDxFocus autoReportEmail={autoReportEmail} onCreate={(age,permission)=>createAnalysis("cognitive",true,age,permission)}
+    "Cognitive assessment":<AttenDxFocus onCreate={(age,permission)=>createAnalysis("cognitive",true,age,permission)}
       onActivityChange={setTaskActive} onSaved={refreshSession}
       onResumeLinked={sessionId=>navigate("Multimodal tasks",sessionId)}/>,
     Consent:!active || active.analysis_type==="multimodal" ? missing : active.consent_status!=="pending" ? <section className="ad-work-entry"><h2>{hasConsent?"Consent recorded":"Participation declined"}</h2>
@@ -334,10 +341,15 @@ function SignedIn({account, onSignOut}) {
     "Research Brief":<EvidenceBrief embedded onBack={()=>navigate("Overview")}/>,
     "Help & guidance":<Help/>,
     "Analysis History":<Reports reports={workspace.reports} cognitiveSessions={cognitiveSessions} onOpenCognitive={openCognitive} onOpenReport={openReport} onCognitiveEmailRetried={refreshSession}/>,
-    Analysis:<Analysis key={id} reportId={id} onReportLoaded={setLoadedReport} onOpenSession={()=>navigate("Overview")} onBack={()=>navigate("Analysis History")}/>,
+    "Cognitive report":<SavedCognitiveReport key={`${id}:${attemptId}`} sessionId={id} attemptId={attemptId} onSessionExpired={onSessionExpired} onBack={()=>navigate("Analysis History")}/>,
+    "Report PDF":<ReportPdfLink key={`${kind}:${id}:${attemptId}`} kind={kind} id={id} attemptId={attemptId} onSessionExpired={onSessionExpired}
+      onView={()=>navigate(kind==="multimodal"?"Analysis":"Cognitive report",id,false,attemptId)} onBack={()=>navigate("Analysis History")}/>,
+    "Report link unavailable":<section className="ad-work-entry"><h2>Report link unavailable</h2><p>Open the report from Analysis History.</p><StartButton onClick={()=>navigate("Analysis History")}>Analysis History</StartButton></section>,
+    Analysis:<Analysis key={id} reportId={id} onReportLoaded={setLoadedReport} onSessionExpired={onSessionExpired} onOpenSession={()=>navigate("Overview")} onBack={()=>navigate("Analysis History")}/>,
     "Analysis progress":<div className="flow-dashboard"><section className="flow-panel flow-process"><Layers size={30}/><h2>{job?.status==="failed"?"Report needs attention":"Preparing your report"}</h2><p role="status">{pollError || job?.error || "You can close this page. Your report will appear in Analysis History when it is ready."}</p><button className="secondary-button" onClick={()=>navigate("Overview")}>Return to Overview</button></section></div>
   };
-  const navPage=page==="Multimodal tasks" || (page==="Consent" && active?.analysis_type==="multimodal")
+  const reportDestination = ["Cognitive report", "Report PDF", "Report link unavailable"].includes(page);
+  const navPage=reportDestination ? "Analysis History" : page==="Multimodal tasks" || (page==="Consent" && active?.analysis_type==="multimodal")
     ? "Multimodal analysis" : page==="Tasks" || (page==="Consent" && active?.analysis_type==="cognitive") ? "Cognitive assessment" : page;
   const toggleMenu=()=>{
     if(mobile){setMenu(!menu);return;}
@@ -358,7 +370,7 @@ function SignedIn({account, onSignOut}) {
       {busy && !focusMode && <p className="ad-work-status" role="status">Working…</p>}
       <Suspense fallback={<p className="ad-work-status" role="status">Loading {page.toLowerCase()}…</p>}>{isTaskPage ? (hasConsent && (page==="Multimodal tasks" ? canRunLinkedTask : active.analysis_type!=="multimodal")
         ? <AttenDxFocus key={id} parent={active} linked={page==="Multimodal tasks"}
-            autoReportEmail={autoReportEmail} onCreate={(age,permission)=>createAnalysis("cognitive",true,age,permission)} onActivityChange={setTaskActive} onSaved={sessionId=>{void refreshSession(sessionId);if(page==="Multimodal tasks"){invalidateMultimodal(sessionId);void getMultimodal(sessionId).catch(()=>{});}}}
+            onCreate={(age,permission)=>createAnalysis("cognitive",true,age,permission)} onActivityChange={setTaskActive} onSaved={sessionId=>{void refreshSession(sessionId);if(page==="Multimodal tasks"){invalidateMultimodal(sessionId);void getMultimodal(sessionId).catch(()=>{});}}}
             onDone={result=>{
               if (page==="Multimodal tasks" && result?.autoStart===true) setAutoAnalysisRequest({id});
               else setAutoAnalysisRequest(null);
@@ -373,7 +385,7 @@ function SignedIn({account, onSignOut}) {
           onClick={event=>{multimodalJobs.dismiss(notice.job_id);if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey&&event.button===0){event.preventDefault();openReport(notice.report_id);}}}>View report <ArrowUpRight size={14} aria-hidden="true"/></a></div>
       <button type="button" aria-label="Dismiss report notification" onClick={()=>multimodalJobs.dismiss(notice.job_id)}><X size={16} aria-hidden="true"/></button>
     </aside>}
-    <Suspense fallback={null}><WorkspaceAmoeba hidden={focusMode} route={page} analysisId={id} liveStage={amoebaStage} currentReport={page==="Analysis" && (loadedReport?.report_id||loadedReport?.id)===id?loadedReport.report:null} token={account.token} sessionKey={amoebaSessionKey(account.token)}/></Suspense>
+    <Suspense fallback={null}><WorkspaceAmoeba hidden={focusMode} route={reportDestination ? "Analysis History" : page} analysisId={reportDestination?null:id} liveStage={amoebaStage} currentReport={page==="Analysis" && (loadedReport?.report_id||loadedReport?.id)===id?loadedReport.report:null} token={account.token} sessionKey={amoebaSessionKey(account.token)}/></Suspense>
     {tourActive && !focusMode && <WorkspaceTour page={page} navigate={navigate} onFinish={finishTour}/>}
   </div>;
 }
@@ -418,11 +430,11 @@ export default function App() {
     }
     restore();return ()=>{active=false;};
   },[attempt]);
-  function clearSession(){
+  function clearSession(preserveReport = false){
     clearSignupDraft();
     clearAmoebaWindow();
     localStorage.removeItem("attendx-auth-token");setAuthError("");setUser(null);setBrief(false);
-    window.history.replaceState({},"",window.location.pathname);
+    if (!preserveReport || !reportLinkTarget(window.location.search)?.kind) window.history.replaceState({},"",window.location.pathname);
   }
   useEffect(() => {
     if (!user?.token) return;
@@ -437,7 +449,7 @@ export default function App() {
         const response = await fetch(pilotAuthUrl("/api/auth/session"), {
           headers:{Authorization:`Bearer ${token}`}, signal: AbortSignal.timeout(15000),
         });
-        if (response.status === 401 && localStorage.getItem("attendx-auth-token") === token) clearSession();
+        if (response.status === 401 && localStorage.getItem("attendx-auth-token") === token) clearSession(true);
       } catch { /* Protected APIs still enforce access when the server reconnects. */ }
       finally { checking = false; }
     }
@@ -462,14 +474,14 @@ export default function App() {
       window.removeEventListener("storage", syncSession);
     };
   }, [user?.token]);
-  function signOut(){
+  function signOut(preserveReport = false){
     const token = localStorage.getItem("attendx-auth-token");
-    clearSession();
+    clearSession(preserveReport);
     if (token) fetch(pilotAuthUrl("/api/auth/signout"), {method:"POST", headers:{Authorization:`Bearer ${token}`}, keepalive:true}).catch(() => {});
   }
   if(brief && !user) return <Suspense fallback={<WorkspaceLoading/>}><EvidenceBrief onBack={()=>openBrief(false)}/></Suspense>;
   if(authLoading)return <main className="session-checking" role="status">Restoring your account…</main>;
-  if(authError)return <main className="session-checking"><p role="alert">{authError}</p><button className="primary-button" onClick={()=>setAttempt(n=>n+1)}>Retry</button><button className="text-button" onClick={signOut}>Sign in instead</button></main>;
-  if(user)return <SignedIn key={amoebaSessionKey(user.token) || user.userId} account={user} onSignOut={signOut}/>;
+  if(authError)return <main className="session-checking"><p role="alert">{authError}</p><button className="primary-button" onClick={()=>setAttempt(n=>n+1)}>Retry</button><button className="text-button" onClick={()=>signOut(true)}>Sign in instead</button></main>;
+  if(user)return <SignedIn key={amoebaSessionKey(user.token) || user.userId} account={user} onSignOut={()=>signOut()} onSessionExpired={()=>{if (localStorage.getItem("attendx-auth-token") === user.token) clearSession(true);}}/>;
   return <Login onResearch={()=>openBrief(true)} onLogin={account=>{clearAmoebaWindow();localStorage.setItem("attendx-auth-token",account.token);setUser(account);}}/>;
 }

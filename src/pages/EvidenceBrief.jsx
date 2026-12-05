@@ -1,17 +1,19 @@
-import { useEffect, useState } from "react";
-import { Activity, ArrowDown, ArrowLeft, Brain, ClipboardList, Printer } from "lucide-react";
-import modelArchitectureUrl from "../../docs/diagrams/model-architecture.svg?url";
-import { cohorts, negativePredictiveValue, researchPaperTitle, selectedResearchModel as model } from "../config/evidence.js";
+import { useEffect, useRef, useState } from "react";
+import { Activity, ArrowDown, ArrowLeft, Brain, ClipboardList, Printer, X, ZoomIn } from "lucide-react";
+import { cohorts, negativePredictiveValue, researchModelName, researchPaperTitle, selectedResearchModel as model } from "../config/evidence.js";
 import "./public-research-tokens.css";
 import "./public-research-brief.css";
 
+const modelArchitectureUrl = "/assets/amfn-model-architecture.png";
+const architectureAlt = "EEG residual multilayer perceptron, MRI logistic regressions and cognitive classifiers feed EEG, MRI and cognitive scores into shrinkage-weighted late fusion, standardization and sigmoid calibration.";
+
 const streams = [
   { key: "eeg", label: "Resting-state EEG", approach: "Residual multilayer perceptron", icon: Activity,
-    description: "A feature-based residual multilayer perceptron with a linear skip connection uses 37 eyes-closed spectral features. Training-fitted imputation and scaling plus missingness indicators produce 74 inputs." },
+    description: "The linear skip and nonlinear residual paths take 74 inputs from 37 eyes-closed spectral features and missingness indicators after training-fitted preprocessing." },
   { key: "mri", label: "Structural MRI", approach: "Voxel-based morphometry and logistic regression", icon: Brain,
-    description: "Regularized logistic regression uses 256 training-selected gray-matter voxels and six demographic and acquisition covariates. Each member blends 75% metadata-only logistic regression with 25% voxel-plus-metadata logistic regression." },
+    description: "Each member blends a regularized metadata-only score (75%) with a joint score (25%) from 256 training-selected gray-matter voxels and six demographic/acquisition covariates." },
   { key: "behavior", label: "Cognitive performance", approach: "Regularized discriminant analysis and logistic regression", icon: ClipboardList,
-    description: "Regularized discriminant analysis uses five features derived from original SAAT outcomes and reaction times plus original NIH Flanker and Card Sort scores. Logistic regression uses only the five SAAT features. Their scores are averaged." },
+    description: "Regularized discriminant analysis (RDA) uses five impulsive-attention features plus original NIH Toolbox Flanker and Card Sort scores. Logistic regression uses only the five impulsive-attention features. Their ensemble means are averaged." },
 ];
 const metrics = { AUC: "ROC-AUC", PR_AUC: "Average precision", ACC: "Accuracy", BA: "Balanced accuracy", SENS: "Sensitivity", SPEC: "Specificity", F1: "ADHD F1", MACRO_F1: "Macro-F1" };
 const fixed = value => value.toFixed(2);
@@ -34,7 +36,7 @@ export function ResearchEvidence() {
   const stream = streams.find(item => item.key === selected);
   return <>
     <section className="ev-section" aria-labelledby="ev-pathway">
-      <div className="ev-section-head"><div><p className="ev-kicker">AMFN Model 3</p><h2 id="ev-pathway">How the evidence comes together</h2></div></div>
+      <div className="ev-section-head"><div><p className="ev-kicker">{researchModelName}</p><h2 id="ev-pathway">How the evidence comes together</h2></div></div>
       <div className="ev-streams" aria-label="Explore model inputs">
         {streams.map(({ key, label, approach, icon: Icon }) => <button type="button" key={key} aria-pressed={selected === key} onClick={() => setSelected(key)}><Icon size={22}/><span>{label}</span><strong>{approach}</strong></button>)}
       </div>
@@ -51,7 +53,7 @@ export function ResearchEvidence() {
     <section className="ev-section" aria-labelledby="ev-cohort">
       <p className="ev-kicker">Frozen HBN experiment</p><h2 id="ev-cohort">Cohort evidence</h2>
       <p>Historical evaluation informed model selection. Fresh participant generalization remains untested. The final cohort excluded 13 development participants for severe EEG feature missingness.</p>
-      <table className="ev-metrics"><caption>AMFN Model 3 · aggregate performance</caption><thead><tr><th scope="col">Metric</th><th scope="col">Development</th><th scope="col">Historical evaluation</th></tr></thead>
+      <table className="ev-metrics"><caption>AMFN aggregate performance</caption><thead><tr><th scope="col">Metric</th><th scope="col">Development</th><th scope="col">Historical evaluation</th></tr></thead>
         <tbody>{Object.entries(metrics).map(([key, label]) => <tr key={key}><th scope="row">{label}</th>{Object.keys(cohorts).map(split => <td key={split}>{percent(model[split][key])}</td>)}</tr>)}</tbody>
       </table>
       <div className="ev-matrices">{Object.keys(cohorts).map(key => <ConfusionMatrix key={key} cohortKey={key} evidence={model[key]}/>)}</div>
@@ -65,20 +67,47 @@ const publicMetrics = [
   ["SENS", "Sensitivity"], ["SPEC", "Specificity"], ["PRECISION", "ADHD precision"], ["F1", "ADHD F1-score"],
   ["F1_NODX", "NoDX F1-score"], ["MACRO_F1", "Macro-F1"], ["NPV", "Negative predictive value"], ["MCC", "Matthews correlation coefficient"],
 ];
+function ArchitectureFigure() {
+  const dialog = useRef(null);
+  const viewport = useRef(null);
+  const [fullSize, setFullSize] = useState(false);
+
+  function openFigure() {
+    setFullSize(false);
+    dialog.current.showModal();
+    viewport.current.scrollTo({ top: 0, left: 0 });
+  }
+
+  return <figure className="ad-model-figure">
+    <button type="button" className="ad-model-preview" onClick={openFigure} aria-label="Enlarge AMFN architecture diagram">
+      <img src={modelArchitectureUrl} alt={architectureAlt} width="1500" height="813"/>
+    </button>
+    <figcaption><span>{researchModelName}</span><button type="button" className="ad-public-link" onClick={openFigure}><ZoomIn size={15} aria-hidden="true"/> Enlarge diagram</button></figcaption>
+    <dialog ref={dialog} className="ad-model-dialog" aria-labelledby="ad-model-dialog-title">
+      <div className="ad-model-dialog-heading">
+        <h3 id="ad-model-dialog-title">AMFN architecture</h3>
+        <div className="ad-model-dialog-actions">
+          <button type="button" className="ad-public-link" onClick={() => setFullSize(size => !size)}>{fullSize ? "Fit to window" : "Actual size"}</button>
+          <a className="ad-public-link" href={modelArchitectureUrl} target="_blank" rel="noreferrer">Open original PNG</a>
+          <button type="button" className="ad-model-dialog-close" aria-label="Close diagram" onClick={() => dialog.current.close()}><X size={20} aria-hidden="true"/></button>
+        </div>
+      </div>
+      <div ref={viewport} className="ad-model-viewport" tabIndex={0} role="region" aria-label="Scrollable architecture diagram">
+        <img className={fullSize ? "ad-model-actual-size" : undefined} src={modelArchitectureUrl} alt={architectureAlt} width="1500" height="813"/>
+      </div>
+    </dialog>
+  </figure>;
+}
+
 function ModelArchitecture() {
   return <section id="architecture" className="ad-brief-section" aria-labelledby="ad-architecture-title">
-    <div className="ad-brief-section-heading"><h2 id="ad-architecture-title">Architecture</h2></div>
-    <figure className="ad-model-figure">
-      <a href={modelArchitectureUrl} aria-label="Open AMFN Model 3 architecture at full size">
-        <img src={modelArchitectureUrl} alt="AMFN Model 3: EEG, MRI and behavior classifiers feed learned shrinkage-weighted late fusion. Details follow."/>
-      </a>
-      <figcaption>AMFN Model 3: Multimodal Classification Architecture. <a href={modelArchitectureUrl}>Open the full-size vector figure</a>.</figcaption>
-    </figure>
-    <ul className="ad-architecture-streams">
-      {streams.map(({label, approach, icon: Icon, description}) => <li key={label}>
-        <Icon size={21} aria-hidden="true"/><h3>{label}</h3><strong>{approach}</strong><p>{description}</p>
-      </li>)}
-    </ul>
+    <div className="ad-brief-section-heading"><h2 id="ad-architecture-title">Model architecture</h2></div>
+    <ArchitectureFigure/>
+    <dl className="ad-architecture-streams">
+      {streams.map(({label, approach, description}) => <div key={label}>
+        <dt>{label}</dt><dd><strong>{approach}.</strong> {description}</dd>
+      </div>)}
+    </dl>
     <p><strong>Ensemble-based shrinkage-weighted late fusion.</strong> The model averages eight scores for EEG and eight blended scores for MRI. It also averages each behavioral classifier across eight members before pooling the two means. The three modality scores are clipped and combined with learned shrinkage weights. Two frozen score transformations, sigmoid calibration and a fixed decision threshold produce the research classification.</p>
     <details className="ad-brief-details">
       <summary>Evaluation, ensemble fitting and score thresholds</summary>
@@ -92,7 +121,7 @@ function ModelPerformance() {
   return <section id="performance" className="ad-brief-section" aria-labelledby="ad-performance-title">
     <div className="ad-brief-section-heading"><h2 id="ad-performance-title">Performance</h2></div>
     <table className="ad-performance-table">
-      <caption>AMFN Model 3 · aggregate performance</caption>
+      <caption>AMFN aggregate performance</caption>
       <thead><tr><th scope="col">Metric</th><th scope="col">Development OOF (n = 310)</th><th scope="col">Historical evaluation (n = 80)</th></tr></thead>
       <tbody>{publicMetrics.map(([key, label]) => <tr key={key} className={["AUC", "BA"].includes(key) ? "ad-primary-metric" : undefined}><th scope="row">{label}</th>
         {Object.keys(cohorts).map(split => <td key={split}>{key === "MCC" ? model[split][key].toFixed(4) : percent(key === "NPV" ? negativePredictiveValue(model[split]) : model[split][key])}</td>)}
@@ -122,7 +151,7 @@ export default function EvidenceBrief({ onBack, embedded = false }) {
       <header className="ad-brief-hero">
         <p className="ad-brief-kicker">Research brief · Healthy Brain Network</p>
         <h1>{researchPaperTitle}</h1>
-        <p>A multimodal research framework combining resting-state EEG, structural MRI and cognitive assessments to investigate ADHD classification.</p>
+        <p>{researchModelName} combines resting-state EEG, structural MRI and cognitive measurements for research classification.</p>
         <dl className="ad-brief-figures">
           <div><dt>Participants</dt><dd>390</dd></div>
           <div><dt>Modalities</dt><dd>3</dd></div>
@@ -137,8 +166,8 @@ export default function EvidenceBrief({ onBack, embedded = false }) {
       <ModelPerformance/>
       <section id="methodology" className="ad-brief-section" aria-labelledby="ad-methodology-title">
         <div className="ad-brief-section-heading"><h2 id="ad-methodology-title">Cohort and methodology</h2></div>
-        <p>The Healthy Brain Network study evaluated 390 participants, with 310 in development and 80 in historical evaluation. Thirteen participants were excluded from development for severe EEG feature missingness.</p>
-        <p>At the participant level, the study extracted spectral features from screened, cleaned and segmented resting-state EEG; gray-matter voxel features from normalized, smoothed T1-weighted structural MRI; and psychometric features from original SAAT and NIH Toolbox inputs. Preprocessing steps that learn from the cohort were fitted only on the training partition for each fit.</p>
+        <p>The analysis matched 390 Healthy Brain Network participants across the three modalities: 310 in development and 80 in the historical test set. Thirteen participants were excluded from development for severe EEG feature missingness.</p>
+        <p>Resting EEG underwent channel screening, artifact removal and condition segmentation before Welch spectral estimation. T1-weighted MRI was processed with DeepMRIPrep, yielding normalized, smoothed gray matter sampled into 224,181 voxel values before feature selection. Original SAAT outcomes and reaction times supplied five impulsive-attention measures with empirical Bayesian shrinkage and age normalization, alongside the two original NIH scores. Data-dependent transformations were fitted only on training data.</p>
       </section>
       <section id="limitations" className="ad-brief-section ad-brief-limitations" aria-labelledby="ad-limitations-title">
         <div className="ad-brief-section-heading"><h2 id="ad-limitations-title">Limitations</h2></div>

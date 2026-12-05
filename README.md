@@ -40,7 +40,7 @@ The attention and executive-function classifier uses seven-input regularized dis
 
 ### AMFN Model 3 and evaluation
 
-![Figure 1. AMFN Model 3 — Multimodal Classification Architecture](docs/diagrams/model-architecture.svg)
+![Figure 1. AMFN Model 3 — Multimodal Classification Architecture](public/assets/amfn-model-architecture.png)
 
 AMFN Model 3 combines the three modality scores by late fusion. It clips each score to [10⁻⁵, 1 − 10⁻⁵] before the weighted sum. The weights sum to one, with a minimum of 0.05 per modality, and are learned by minimizing class-balanced binary cross-entropy with shrinkage toward equal weights.
 
@@ -72,7 +72,7 @@ Average precision (AP) is computed with `average_precision_score`; it is not tra
 
 ## Scientific code and reproducibility
 
-[`backend/amfn/`](backend/amfn/) contains the deployed inference implementation, including signal and image preprocessing, fitted-transform adapters, modality scoring and the frozen decision rule. Inference code alone does not reproduce the original training experiment. Reproducing the reported fit and evaluation also requires the exact final training and evaluation source, the authorized HBN inputs and participant split, the pinned dependencies and external processing assets, and the private fitted artifact and contract. The [research source index](research/README.md) traces the recovered original inputs and scripts, includes source-only adaptations for EEG, MRI, behavior, base model fitting, fusion and calibration, and records what is still restricted or missing. The exact final fusion snapshot is preserved separately. The [historical environment evidence](research/environment/README.md) and [archived numerical parity](research/verification/README.md) distinguish verified scoring and aggregates from a complete raw-data rerun. Participant data and fitted artifacts are not distributed in this repository.
+[`backend/amfn/`](backend/amfn/) contains the deployed inference implementation, including signal and image preprocessing, fitted-transform adapters, modality scoring and the frozen decision rule. Inference code alone does not reproduce the original training experiment. Reproducing the reported fit and evaluation also requires the exact final training and evaluation source, the authorized HBN inputs and participant split, the pinned dependencies and external processing assets, and the private fitted artifact and contract. The [research source index](research/README.md) maps dataset preparation, EEG, MRI, behavior, base fitting and fusion to tracked source-only adaptations and documents what remains restricted or missing. The exact final fusion snapshot is preserved separately. The [historical environment evidence](research/environment/README.md) and [archived numerical parity](research/verification/README.md) distinguish verified scoring and aggregates from a complete raw-data rerun. Participant data and fitted artifacts are not distributed in this repository.
 
 ## Application and deployment
 
@@ -82,13 +82,16 @@ The [web application](https://atten-dx.vercel.app/) supports consent-gated multi
 
 React/Vite runs on Vercel; the Node API gateway connects to FastAPI in a private Hugging Face Space. The cloud implementation uses Turso, private artifact storage, a scientific worker and ZeroGPU dispatch for supported MRI processing. Gmail supports a separate report-notification worker. [Amoeba](docs/amoeba.md) handles navigation and general research explanations, with a separate local path for saved-report questions; general AI chat uses Groq and does not perform scientific inference. See [release verification](docs/release-verification.md) for deployed revisions.
 
+### Repository map
+
 | Path | Purpose |
 | --- | --- |
-| `src/` | Application, report views and frozen candidate metadata |
-| `api/`, `server/` | Vercel gateway and service adapters |
-| `backend/` | FastAPI, local persistence, scientific pipeline and tests |
-| `deployment/huggingface-overrides/` | Space-specific source overlay and guarded release manifest |
-| [Architecture figures](docs/diagrams/EXPORTS.md) | Editable source and SVG, PDF and PNG exports |
+| [`research/`](research/README.md) | Source lineage, private input contracts, original and adapted scientific source, environment evidence and numerical verification |
+| [`src/`](src/) and [`public/`](public/) | React application, Research Brief and shared presentation assets |
+| [`api/`](api/) and [`server/`](server/) | Vercel gateway and service adapters |
+| [`backend/`](backend/) | FastAPI services, persistence, frozen inference and tests |
+| [`deployment/`](deployment/) and [`scripts/`](scripts/) | Deployment overlays, guarded release tooling and verification scripts |
+| [`docs/`](docs/) | Application documentation and the [figure catalog](docs/diagrams/EXPORTS.md) |
 
 ### Local development
 
@@ -110,4 +113,3 @@ Full scientific execution also needs the separate environment in [backend/amfn/r
 - Alexander et al., [Healthy Brain Network research resource](https://doi.org/10.1038/sdata.2017.181), 2017.
 - Pion-Tonachini, Kreutz-Delgado and Makeig, [ICLabel](https://pubmed.ncbi.nlm.nih.gov/31103785/), 2019.
 - Fisch et al., [DeepMRIPrep: structural MRI preprocessing](https://www.nature.com/articles/s43588-026-00953-7), 2026.
-

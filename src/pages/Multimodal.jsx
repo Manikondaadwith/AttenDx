@@ -6,7 +6,7 @@ import { uploadResearchFileWithProgress } from "../api.js";
 import { usesVercelGateway } from "../services/apiUrl.js";
 // ATTENDX_ORIGINAL_SOURCE_V1
 import {
-  verifyCognitivePdf, selectCognitiveHistory, downloadVerifiedCognitivePdf, abandonMultimodal, beginMultimodal, getMultimodal, cachedMultimodal, freshMultimodal, rememberMultimodal, retryMultimodalEmail, saveMultimodalDetails, saveReportDelivery,
+  verifyCognitivePdf, selectCognitiveHistory, downloadVerifiedCognitivePdf, abandonMultimodal, beginMultimodal, getMultimodal, cachedMultimodal, freshMultimodal, rememberMultimodal, retryMultimodalEmail, saveMultimodalDetails,
 } from "../services/participantRepository.js";
 import { analysisVisual, collectionStage, reportHref, autoAnalysisDecision } from "./multimodalState.js";
 import { recordingSlots, addRecordingFiles, recordingBundle } from "./recordingBundle.js";
@@ -119,11 +119,10 @@ function DetailsForm({ previous, onSave, busy, heading, autoReportEmail }) {
       <div className="amfn-permission">
         <h3>Permission to proceed</h3>
         <p>AttenDx stores assessment files and task results with this analysis for research use. Participation is voluntary.</p>
-        {autoReportEmail && <p>When report email is available and enabled, a notification goes to your verified address. For minors and other participants, it contains a secure sign-in link. You can turn off automatic email in Account Settings.</p>}
         <details>
           <summary>Read consent and data information <ArrowDown size={13} aria-hidden="true"/></summary>
           <p>Follow the approved consent or data-use procedure that applies to your project and keep its records separately. This form records your confirmation. Participants can stop at any time. Research outputs do not establish a diagnosis.</p>
-          <p>Recordings and task measurements are stored with this account. Private report explanations stay within AttenDx and do not send participant measurements to the external chat provider. When email delivery is available and enabled, your verified address can receive a notification. A PDF attachment may be offered for adult self-assessments; authorized assessments for other participants and minors use a secure sign-in link. You can turn email delivery off before analysis.</p>
+          <p>Recordings and task measurements are stored with this account. Private report explanations stay within AttenDx and do not send participant measurements to the external chat provider. If notifications are on in Account Settings, your verified address receives a report notification when delivery is available. Eligible adult self-assessments may include a PDF attachment; reports for other participants and minors use secure sign-in links.</p>
         </details>
         {minor ? <>
           {permission("guardian_permission","A parent or legal guardian gave permission under the applicable procedure.")}
@@ -257,7 +256,6 @@ function Cognitive({ stage, data, heading, onChoose, onBack, onPdf, onSelectHist
         <ChevronRight size={16} aria-hidden="true"/>
       </button>)}
     </div>
-    {data.email_available && ["secure_link", "pdf_attachment"].includes(data.email_delivery) && <p className="amfn-helper">Report email is enabled. You can also open the report from Analysis History when it is ready.</p>}
     <div className="amfn-actions"><Back onClick={onBack} disabled={busy}/>
       {(data.cognition_recorded || data.cognition_compatible) && <button className="amfn-link" type="button" onClick={onReturn}>View analysis status <ArrowRight size={14} aria-hidden="true"/></button>}
     </div>
@@ -310,7 +308,6 @@ function Convergence({ visual, data, job, heading, onEdit, onChooseCognition, on
           <button className="amfn-link" type="button" onClick={onChooseCognition}>Choose cognitive source</button>
           <MultimodalAction onClick={onStart} disabled={busy || !data.can_begin} describedBy={data.can_begin ? undefined : "amfn-readiness"}>Begin analysis</MultimodalAction>
         </div>
-        {data.email_available && ["secure_link", "pdf_attachment"].includes(data.email_delivery) && <p className="amfn-helper">Report email is enabled. You can also open the report from Analysis History when it is ready.</p>}
       </div>}
     </section>
     {completed && <DeliveryNote job={job} onRetry={onRetry} busy={busy}/>}
@@ -482,19 +479,6 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
     });
   }
 
-  const emailOptions = data?.details && data.email_available && !job && <details className="amfn-helper">
-          <summary>Email delivery</summary>
-          <label>Send this report
-            <select value={data.email_delivery} disabled={busy||refreshing}
-              onChange={event=>{const mode=event.target.value;void perform(async()=>setData(await saveReportDelivery(id,mode)));}}>
-              <option value="disabled">Off</option>
-              <option value="secure_link">Secure sign-in link</option>
-              {data.details.subject==="self" && data.details.age>=18 && data.email_attachment_available &&
-                <option value="pdf_attachment">PDF attachment</option>}
-            </select>
-          </label>
-        </details>;
-
   return <div className="amfn-page">
     <header className="amfn-intro">
       <p className="amfn-kicker">Combined measurements</p>
@@ -526,7 +510,6 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
           <p role="status" className="amfn-description">{busy ? "Submitting the saved measurements to the analysis service." : "Your saved inputs are ready for the analysis service."}</p>
           {!busy && !startRequested && !(autoStartRequest && handledAutoRequest.current!==autoStartRequest) && <MultimodalAction disabled={refreshing||historyLoading} onClick={startAnalysis}>{error ? "Retry analysis" : "Resume analysis"}</MultimodalAction>}
         </>}
-        {emailOptions}
         {error && <p className="amfn-error" role="alert">{error}</p>}
       </section> : visual ? <>
         <Convergence visual={visual} data={data} job={job || data.job} heading={heading} busy={busy||refreshing} jobError={jobError}
@@ -534,7 +517,6 @@ export default function Multimodal({ id, job, jobError, onCreate, onActivate, on
           onHistory={onHistory} onStartNew={onStartNew} onOpenReport={onOpenReport} onRetry={()=>perform(async()=>{await retryMultimodalEmail(id);onSessionChanged(id);})}/>
         {error && <p className="amfn-wide-error amfn-error" role="alert">{error}</p>}
       </> : <>
-        {emailOptions}
         <ModalityJourney stage={current} data={data}/>
         <section className="amfn-card">
           <div key={current} className="amfn-card-stage">

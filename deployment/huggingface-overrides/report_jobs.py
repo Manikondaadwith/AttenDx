@@ -10,16 +10,13 @@ import time
 import uuid
 from contextlib import closing
 from datetime import datetime, timezone
-from email.message import EmailMessage
 from pathlib import Path
 from urllib.parse import urlsplit
 from fastapi import HTTPException
 
 from auth import db, send_email
-from mail_delivery import DeliveryUncertain, retire_expired_delivery
+from mail_delivery import DeliveryUncertain, report_notification, retire_expired_delivery
 from report_pdf import render_pdf as _render_pdf
-from mail_brand import add_branded_body
-from html import escape
 from file_validation import edf_timeline_preview, matlab_eeg_timeline_preview, nifti_intensity_preview
 
 render_pdf = _render_pdf
@@ -259,38 +256,14 @@ def attachments_allowed():
 
 
 def report_email(address, report_id, pdf=None):
-    base = public_app_url()
-    if not base:
-        raise ValueError("A trusted HTTPS report URL is required.")
-    message = EmailMessage()
-    message["Subject"] = "Your AttenDx report is ready"
-    message["To"] = address
-    link = f"{base}/?analysis-report={report_id}"
-    intro = ("Your multimodal analysis has been completed successfully. You can access your report "
-             "using the available secure delivery option. Your report is also available in Analysis history.")
-    message.set_content(f"{intro}\n\nView report: {link}\n\nAttenDx · Research use only")
-    add_branded_body(message, "Your AttenDx report is ready",
-                     f'<p>{escape(intro)}</p><p><a href="{escape(link, quote=True)}">View report</a></p>'
-                     '<p>AttenDx · Research use only</p>')
-    message["Message-ID"] = f"<{report_id}@attendx.local>"
-    if pdf is not None:
-        message.add_attachment(pdf, maintype="application", subtype="pdf", filename="AttenDx-report.pdf")
-    return message
+    return report_notification(public_app_url(), address, report_id, pdf=pdf)
 
 
 def report_mail_pdf(conn, report_id, owner):
-    from report_visual_api import artifact_folder
+    from pdf_delivery import saved_report_pdf
 
-    row = conn.execute("""SELECT r.report_json,r.created_at,r.session_id,r.owner_user_id
-        FROM classification_reports r JOIN analysis_runs a ON a.run_id=r.run_id
-        WHERE r.report_id=? AND r.owner_user_id=? AND a.status='completed'""",
-                       (report_id, owner)).fetchone()
-    if not row:
-        raise ValueError("Report unavailable for email delivery.")
-    from participants import enrich_original_nih_display
-    report = enrich_original_nih_display(conn, row, report_id, json.loads(row["report_json"]))
-    pdf = render_pdf(report, row["created_at"], report_id, artifact_folder(conn, row, report))
-    if not pdf.startswith(b"%PDF-") or len(pdf) > 4_000_000:
+    pdf = saved_report_pdf(conn, report_id, owner, render_pdf)
+    if not isinstance(pdf, bytes) or not pdf.startswith(b"%PDF-") or len(pdf) > 4_000_000:
         raise ValueError("Invalid report PDF or attachment above limit.")
     return pdf
 
@@ -399,6 +372,15 @@ def run_next():
     return True
 
 
+def mail_recipient(conn, job_id, delivery, lease):
+    return conn.execute("""SELECT u.email,m.subject,m.age FROM report_jobs j
+                JOIN users u ON u.user_id=j.owner_user_id AND u.email_verified=1
+                JOIN multimodal_intake m ON m.session_id=j.session_id AND m.email_delivery=j.email_delivery
+                JOIN assessment_sessions s ON s.session_id=j.session_id AND s.owner_user_id=j.owner_user_id
+                    AND s.consent_status='acknowledged'
+                WHERE j.job_id=? AND j.email_delivery=? AND j.email_status='sending' AND j.next_email_at=?""", (job_id, delivery, lease)).fetchone()
+
+
 def deliver_next():
     now = time.time()
     with closing(db()) as conn:
@@ -420,27 +402,27 @@ def deliver_next():
         conn.commit()
     if not row:
         return False
+    sent_mode = None
     try:
-        # Recheck the verified recipient and permission immediately before using SMTP.
+        # Recheck the verified recipient and permission immediately before sending.
         with closing(db()) as conn:
-            current = conn.execute("""SELECT u.email FROM report_jobs j
-                JOIN users u ON u.user_id=j.owner_user_id AND u.email_verified=1
-                JOIN multimodal_intake m ON m.session_id=j.session_id AND m.email_delivery=j.email_delivery
-                JOIN assessment_sessions s ON s.session_id=j.session_id AND s.owner_user_id=j.owner_user_id
-                    AND s.consent_status='acknowledged'
-                WHERE j.job_id=? AND j.email_delivery=? AND j.email_status='sending' AND j.next_email_at=?""",
-                (row["job_id"], row["email_delivery"], now + 90)).fetchone()
+            current = mail_recipient(conn, row["job_id"], row["email_delivery"], now + 90)
         if not current or current["email"] != row["email"]:
             status = "failed"
         else:
-            pdf = None
-            if row["email_delivery"] == "pdf_attachment":
-                if not attachments_allowed():
-                    raise ValueError("Report attachment delivery unavailable.")
-                with closing(db()) as report_conn:
-                    pdf = report_mail_pdf(report_conn, row["report_id"], row["owner_user_id"])
-            send_email(report_email(current["email"], row["report_id"], pdf))
-            status = "sent"
+            with closing(db()) as report_conn:
+                canonical_pdf = report_mail_pdf(report_conn, row["report_id"], row["owner_user_id"])
+            with closing(db()) as check_conn:
+                latest = mail_recipient(check_conn, row["job_id"], row["email_delivery"], now + 90)
+            if not latest or latest["email"] != row["email"] or time.time() >= now + 90:
+                status = "failed"
+            else:
+                attach = (row["email_delivery"] == "pdf_attachment" and latest["subject"] == "self"
+                          and latest["age"] >= 18 and attachments_allowed())
+                pdf = canonical_pdf if attach else None
+                send_email(report_email(latest["email"], row["report_id"], pdf))
+                status = "sent"
+                sent_mode = "pdf_attachment" if pdf is not None else "secure_link"
     except DeliveryUncertain:
         status = "delivery_uncertain"
     except Exception as exc:
@@ -448,8 +430,9 @@ def deliver_next():
         status = "failed" if row["email_attempts"] >= 2 else "pending"
     next_attempt = time.time() + (30 if row["email_attempts"] == 0 else 120)
     with closing(db()) as conn:
-        conn.execute("UPDATE report_jobs SET email_status=?,next_email_at=? WHERE job_id=? AND email_status='sending' AND next_email_at=?",
-                     (status,next_attempt,row["job_id"],now+90))
+        conn.execute("""UPDATE report_jobs SET email_status=?,next_email_at=?,email_delivery=COALESCE(?,email_delivery)
+                     WHERE job_id=? AND email_status='sending' AND next_email_at=?""",
+                     (status,next_attempt,sent_mode,row["job_id"],now+90))
         conn.commit()
     return True
 

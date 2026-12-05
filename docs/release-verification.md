@@ -28,7 +28,7 @@ See the [research README](../README.md), [Amoeba documentation](amoeba.md), and 
 The pre-release rollback pair is GitHub [`c2c8695`](https://github.com/Manikondaadwith/AttenDx/commit/c2c86955d025cab25c2a751bad79e466580e0bfa) / Vercel `dpl_63Jh4ukjWy6CZfGx2r94eYdqnAjL` and private Space `f179fe1e58aa9cf9f28fc5fd0fb0a7f4ba2f4c92`. Preserve the earlier checkpoints above. Look up the live production alias to identify the exact serving commit; a successful GitHub write alone does not establish deployment parity.
 
 - The Research Brief and README use the exact title **Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification** and distinguish AttenDx, AMFN Model 3 and Amoeba.
-- The two official landscape figures are the [model architecture](diagrams/model-architecture.svg) and [system architecture](diagrams/system-architecture.svg). Editable source and vector PDF/high-resolution PNG exports are in the [figure catalog](diagrams/EXPORTS.md). Research workflow is supplementary.
+- That release used the [then-current model schematic](diagrams/model-architecture.svg) and [system architecture](diagrams/system-architecture.svg). The model schematic is now retained only as a historical export. See the [figure catalog](diagrams/EXPORTS.md) for the current approved scientific model figure, existing system architecture and supplementary workflow.
 - The [research source index](../research/README.md) documents the observed original training lineage and includes the byte-identical final fusion source. It does not distribute restricted originals containing participant IDs or imply an independent reproduction run.
 - A Vite build and 16 focused frontend/gateway tests passed. A Chromium walkthrough at 320, 390, 768 and 1363 CSS pixels covered public and signed-in layouts using read-only synthetic API responses. History, report sections and chat composer rendered without horizontal page overflow. Production report evidence above remains distinct from this fixture.
 - No participant report was created, changed, regenerated or deleted. Do not trigger the live consent workflow with simulated participant answers. Fresh owner-inbox delivery, active grant issuance, seven-day durability and the cached standalone PDF remain verification items unless separately proved.
@@ -55,3 +55,33 @@ The research-only follow-up ports the original EEG batch, audit, PSD recovery an
 - The running Space's Gmail diagnostic source is designed to send two operational messages on a fresh invocation. That exceeds the one-message limit and the diagnostic page was not reachable, so it was not triggered. Sending via the separately connected Gmail mailbox would not test the application's OAuth grant. Prior historical receipt stands; no fresh mail or actual provider acceptance was generated.
 - The owner account showed four existing History rows and no eligible standalone cognitive report in History or Cognitive assessment. Two additional isolated tests used the exact local and cloud routes, forced cache misses then cache hits, checked authorization, attachment filename and valid PDF bytes, and found identical repeat downloads without sending or queuing email. This is route-level synthetic evidence, not live standalone-report delivery.
 - The [archived parity report](../research/verification/README.md) records exact historical decisions and aggregate parity, actual archived behavioral feature/score comparisons, and synthetic voxel scoring results. It does not establish raw EEG, raw MRI, or full refit parity. The [historical environment evidence](../research/environment/README.md) records observed package versions, confirmed model serialization dependencies, and verified cache fingerprints without claiming a complete historical lock.
+
+## Structured report and Research Brief release
+
+The release separates the independently deployable Research Brief and favicon from the
+coupled report-delivery update. The former uses the owner-approved original PNG at
+`public/assets/amfn-model-architecture.png`. The latter requires a guarded private Space
+patch before enabling its assessment and email UI changes on Vercel.
+
+PDF preview, download and permitted attachments use the same owner-scoped presentation
+bytes. The additive `presentation_pdf_v2` columns are initialized on first eligible use.
+Earlier cognitive evidence remains available for byte-exact verification. Historical
+signed source PDFs are not regenerated. Email defaults apply to new eligible assessments;
+existing opt-outs and protected delivery for third parties and minors are retained.
+
+Baseline rollback references: GitHub `59a71e1613e20423b5ed142fba0368081bf582b6`,
+Vercel `dpl_6b9RP3JJeE6KUBBrYW3TUqiYjYUU`, and private Space
+`f179fe1e58aa9cf9f28fc5fd0fb0a7f4ba2f4c92`. A commit alone does not prove that
+production serves the new behavior.
+
+The private Space applied the 12-file source overlay as
+`a5949297515b0d925627186a3b68a3ded80e71d4`, with the rollback revision above as its
+only parent. The Space was verified Running on Zero. The deployed renderer
+SHA-256 is `e5d41536b956d08d44c6a288ab4f2f28aaa423efc21877b54aab99f0bdec6166`.
+Live gateway, Turso, scientific readiness and independent email-worker liveness
+passed. A saved owner report regenerated and downloaded in two A4 pages without
+changing its classification or recorded measurements. Live inbox receipt for a
+legacy secure-link message does not establish receipt under the revised template.
+
+The deployment did not include model binaries, feature or calibration code,
+the scientific contract, or participant records.

@@ -1,4 +1,4 @@
-import { pilotAssessmentUrl } from "../services/pilotAssessmentUrl.js";
+import { getLinkedReportPdf } from "../services/reportLinks.js";
 import Model3Results from "./Model3Results.jsx";
 import { downloadVerifiedCognitivePdf } from "../services/participantRepository.js";
 import { useEffect, useMemo, useState } from "react";
@@ -10,11 +10,7 @@ import { getAnalysisJob, getAnalysisReport, cachedAnalysisReport } from "../serv
 
 export async function downloadSavedReport(item) {
   const reportId = item.report_id || item.id;
-  const response = await fetch(pilotAssessmentUrl(`/api/reports/${encodeURIComponent(reportId)}/pdf`), {
-    headers: {Authorization: `Bearer ${localStorage.getItem("attendx-auth-token")}`},
-  });
-  if (!response.ok) throw new Error("Could not prepare this PDF.");
-  const url = URL.createObjectURL(await response.blob());
+  const url = URL.createObjectURL(await getLinkedReportPdf("multimodal", reportId));
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = `AttenDx-${reportId}.pdf`;
@@ -135,7 +131,7 @@ function AcquiredData({ report }) {
   </>;
 }
 
-export default function Analysis({ reportId, onOpenSession, onBack, onReportLoaded }) {
+export default function Analysis({ reportId, onOpenSession, onBack, onReportLoaded, onSessionExpired }) {
   const [item, setItem] = useState(()=>cachedAnalysisReport(reportId));
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
@@ -144,7 +140,7 @@ export default function Analysis({ reportId, onOpenSession, onBack, onReportLoad
     setDownloading(true);
     setDownloadError("");
     try { await downloadSavedReport(item); }
-    catch (reason) { setDownloadError(reason.message || "Could not download this PDF."); }
+    catch (reason) { if (reason.status === 401) onSessionExpired?.(); else setDownloadError(reason.message || "Could not download this PDF."); }
     finally { setDownloading(false); }
   }
   const [error, setError] = useState("");
@@ -156,7 +152,7 @@ export default function Analysis({ reportId, onOpenSession, onBack, onReportLoad
     if (reportId) {
       getAnalysisReport(reportId).then(value => {
         if (active) setItem(value);
-      }).catch(reason => { if (active) {setItem(null);onReportLoaded?.(null);setError(reason.message || "The report is unavailable.");} });
+      }).catch(reason => { if (active) {setItem(null);onReportLoaded?.(null);if(reason.status===401) onSessionExpired?.(); else setError(reason.message || "The report is unavailable.");} });
     }
     return () => { active = false; };
   }, [reportId, attempt]);

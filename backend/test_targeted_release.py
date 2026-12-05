@@ -103,9 +103,9 @@ class TargetedReleaseTests(unittest.TestCase):
             row = conn.execute("SELECT * FROM classification_reports").fetchone()
             original = participants.enrich_original_nih_display(conn, row, "report", report)
             self.assertIn(["NIH7 Flanker score", "112.5"], original["cognition"]["focus"]["metrics"])
-            with (patch.object(report_jobs, "render_pdf", return_value=b"%PDF-fixture") as render,
+            with (patch.object(report_jobs, "render_pdf", return_value=b"%PDF-fixture\n%%EOF") as render,
                   patch("report_visual_api.artifact_folder", return_value=None)):
-                self.assertEqual(report_jobs.report_mail_pdf(conn, "report", "owner"), b"%PDF-fixture")
+                self.assertEqual(report_jobs.report_mail_pdf(conn, "report", "owner"), b"%PDF-fixture\n%%EOF")
                 self.assertEqual(render.call_args.args[0], original)
                 with self.assertRaises(ValueError):
                     report_jobs.report_mail_pdf(conn, "report", "other")

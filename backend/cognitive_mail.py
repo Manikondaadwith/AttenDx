@@ -2,13 +2,10 @@
 import json, time, logging
 from contextlib import closing
 from datetime import datetime, timezone
-from email.message import EmailMessage
-from html import escape
 from uuid import uuid4
 from auth import db, send_email
 from fastapi import HTTPException
-from mail_delivery import DeliveryUncertain, retire_expired_delivery
-from mail_brand import add_branded_body
+from mail_delivery import DeliveryUncertain, report_notification, retire_expired_delivery
 
 log=logging.getLogger("attendx.cognitive_mail")
 
@@ -24,9 +21,9 @@ def permitted(consent):
 
 def delivery_mode(consent):
     from report_jobs import attachments_allowed, public_app_url
-    if not permitted(consent): return None
+    if not permitted(consent) or not public_app_url(): return None
     if json.loads(consent).get("age_group")=="adult" and attachments_allowed(): return "pdf_attachment"
-    return "secure_link" if public_app_url() else None
+    return "secure_link"
 
 def enqueue_cognitive_mail(conn, assessment_id, attempt_id, owner, consent):
     mode = delivery_mode(consent)
@@ -41,7 +38,7 @@ JOIN="""FROM report_jobs j JOIN assessment_sessions s ON s.session_id=j.session_
     JOIN behavioral_sessions b ON b.session_id=j.fingerprint AND b.assessment_session_id=s.session_id AND b.owner_user_id=j.owner_user_id AND b.participant_id=s.participant_id
     JOIN users u ON u.user_id=j.owner_user_id AND u.email_verified=1
     WHERE j.kind='cognitive_mail' AND j.status='completed' AND j.email_delivery IN ('pdf_attachment','secure_link')
-    AND s.analysis_type='cognitive' AND s.consent_status='acknowledged' AND b.status='completed' AND b.cognitive_pdf IS NOT NULL"""
+    AND s.analysis_type='cognitive' AND s.consent_status='acknowledged' AND b.status='completed'"""
 
 def retry_failed_cognitive_mail(assessment_id, owner):
     with closing(db()) as conn, conn:
@@ -57,6 +54,11 @@ def retry_failed_cognitive_mail(assessment_id, owner):
     wake_worker()
 
 
+def mail_recipient(conn, job_id, lease):
+    return conn.execute("SELECT u.email,s.consent_data_json,j.session_id,j.email_delivery,j.owner_user_id,j.fingerprint " + JOIN +
+        " AND j.job_id=? AND j.email_status='sending' AND j.next_email_at=?", (job_id,lease)).fetchone()
+
+
 def deliver_cognitive_next():
     from report_jobs import public_app_url
     now=time.time(); lease=now+180
@@ -70,33 +72,38 @@ def deliver_cognitive_next():
             conn.execute("UPDATE report_jobs SET email_status='failed' WHERE job_id=?",(row['job_id'],));return True
         conn.execute("UPDATE report_jobs SET email_status='sending',email_attempts=email_attempts+1,next_email_at=? WHERE job_id=?",(lease,row['job_id']))
     status='failed'
+    sent_mode=None
     try:
         with closing(db()) as conn:
-            current=conn.execute("SELECT u.email,s.consent_data_json,b.cognitive_pdf,j.session_id,j.email_delivery " + JOIN +
-                " AND j.job_id=? AND j.email_status='sending' AND j.next_email_at=?",(row['job_id'],lease)).fetchone()
+            current=mail_recipient(conn,row['job_id'],lease)
         if current and current['email']==row['email'] and permitted(current['consent_data_json']) and current['email_delivery']==row['email_delivery']:
             mode=delivery_mode(current['consent_data_json'])
             if not mode: raise ValueError('No authorized delivery method')
-            msg=EmailMessage();msg['To']=current['email'];msg['Subject']='Your AttenDx cognitive report is ready'
-            msg['Message-ID']=f"<{row['job_id']}@attendx.local>"
-            if current['email_delivery']=='pdf_attachment' and mode=='pdf_attachment':
-                pdf=current['cognitive_pdf']
-                if not isinstance(pdf,bytes) or not pdf.startswith(b'%PDF-') or len(pdf)>2*1024*1024: raise ValueError('Invalid cached cognitive PDF')
-                msg.set_content('Your cognitive assessment is complete. Your report is attached and is also available in Analysis History. Research use only.')
-                add_branded_body(msg,'Your cognitive report is ready','<p>Your cognitive assessment is complete. Your report is attached and is also available in Analysis History.</p><p>Research use only.</p>')
-                msg.add_attachment(pdf,maintype='application',subtype='pdf',filename='AttenDx-cognitive-report.pdf')
-            else:
-                base=public_app_url()
-                if not base: raise ValueError('Secure report links unavailable')
-                link=base+'/?workspace=history'
-                msg.set_content('Your cognitive report is ready. Sign in to view and download it from Analysis History: '+link+'\nResearch use only.')
-                add_branded_body(msg,'Your cognitive report is ready',f'<p>Sign in to view and download your report from <a href="{escape(link, quote=True)}">Analysis History</a>.</p><p>Research use only.</p>')
-            send_email(msg);status='sent'
+            from pdf_delivery import saved_cognitive_pdf
+            with closing(db()) as conn:
+                canonical_pdf=saved_cognitive_pdf(conn,current['session_id'],current['owner_user_id'],
+                                                  attempt_id=current['fingerprint'])
+            if not canonical_pdf:
+                raise ValueError('Cognitive PDF unavailable')
+            with closing(db()) as conn:
+                latest=mail_recipient(conn,row['job_id'],lease)
+            if (latest and latest['email']==row['email'] and permitted(latest['consent_data_json'])
+                    and latest['email_delivery']==row['email_delivery'] and time.time()<lease):
+                attach=(latest['email_delivery']=='pdf_attachment'
+                        and delivery_mode(latest['consent_data_json'])=='pdf_attachment'
+                        and len(canonical_pdf)<=2*1024*1024)
+                pdf=canonical_pdf if attach else None
+                msg=report_notification(public_app_url(), latest['email'], latest['session_id'],
+                                        cognitive=True, pdf=pdf, message_id=row['job_id'],
+                                        attempt_id=latest['fingerprint'])
+                send_email(msg);status='sent'
+                sent_mode='pdf_attachment' if pdf is not None else 'secure_link'
     except DeliveryUncertain:
         status='delivery_uncertain'
     except Exception as exc:
         log.warning('Cognitive report delivery attempt failed (%s)',type(exc).__name__)
         status='failed' if row['email_attempts']>=2 else 'pending'
     with closing(db()) as conn, conn:
-        conn.execute("UPDATE report_jobs SET email_status=?,next_email_at=? WHERE job_id=? AND email_status='sending' AND next_email_at=?",(status,time.time()+30*(row['email_attempts']+1),row['job_id'],lease))
+        conn.execute("""UPDATE report_jobs SET email_status=?,next_email_at=?,email_delivery=COALESCE(?,email_delivery)
+            WHERE job_id=? AND email_status='sending' AND next_email_at=?""",(status,time.time()+30*(row['email_attempts']+1),sent_mode,row['job_id'],lease))
     return True

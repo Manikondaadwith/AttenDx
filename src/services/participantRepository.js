@@ -1,4 +1,5 @@
 import { pilotAssessmentUrl } from "./pilotAssessmentUrl.js";
+import { getLinkedReportPdf } from "./reportLinks.js";
 
 // Share identical in-flight reads within the current authenticated session.
 const reads = new Map();
@@ -34,7 +35,8 @@ export const listAssessmentSessions = () => sharedRead("/api/assessment-sessions
 export const createAssessmentSession = (participantId) => request("/api/assessment-sessions", { method: "POST", body: JSON.stringify({ participant_id: participantId }) });
 export const recordConsent = (sessionId, consent) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}/consent`, { method: "POST", body: JSON.stringify(consent) });
 export const retryCognitiveEmail = (sessionId) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}/cognitive-email/retry`, { method: "POST" });
-export const getAssessmentSession = (sessionId) => sharedRead(`/api/assessment-sessions/${encodeURIComponent(sessionId)}`);
+const attemptQuery = (attemptId) => attemptId ? `?attempt=${encodeURIComponent(attemptId)}` : "";
+export const getAssessmentSession = (sessionId, attemptId) => sharedRead(`/api/assessment-sessions/${encodeURIComponent(sessionId)}${attemptQuery(attemptId)}`);
 export const getAnalysisReadiness = (sessionId) => request(`/api/assessment-sessions/${encodeURIComponent(sessionId)}/readiness`);
 export const listClassificationReports = () => sharedRead("/api/reports");
 export const requestSessionReport = (sessionId) => request(`/api/preview-sessions/${encodeURIComponent(sessionId)}`, { method: "POST" });
@@ -75,16 +77,10 @@ export const createWorkspaceAnalysis = (analysisType, cognitiveAcknowledged = fa
   method: "POST", body: JSON.stringify({analysis_type: analysisType, cognitive_acknowledged: cognitiveAcknowledged, cognitive_age: cognitiveAge, guardian_acknowledged: minorPermission?.guardian === true, child_assent: minorPermission?.assent === true, authorized_use: minorPermission?.authorized === true, auto_report_email: analysisType === "cognitive" && cognitiveAcknowledged && autoReportEmail}),
 });
 
-export async function getCognitivePdf(id) {
-  const response = await fetch(pilotAssessmentUrl(`/api/assessment-sessions/${encodeURIComponent(id)}/cognitive-pdf`), {
-    headers: {Authorization: `Bearer ${localStorage.getItem("attendx-auth-token")}`},
-  });
-  if (!response.ok) throw new Error("Could not download the cognitive report.");
-  return response.blob();
-}
+export const getCognitivePdf = (id, attemptId) => getLinkedReportPdf("cognitive", id, undefined, attemptId);
 
-export async function downloadCognitiveReport(id, pdf) {
-  const url = URL.createObjectURL(pdf || await getCognitivePdf(id));
+export async function downloadCognitiveReport(id, pdf, attemptId) {
+  const url = URL.createObjectURL(pdf || await getCognitivePdf(id, attemptId));
   const link = document.createElement("a");
   link.href = url;
   link.download = `AttenDx-${id}-cognitive.pdf`;

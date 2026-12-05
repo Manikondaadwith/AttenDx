@@ -1,0 +1,2 @@
+# Optional dependency for PDF text and pagination assertions.
+pypdf==6.21.4
