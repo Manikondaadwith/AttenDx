@@ -34,7 +34,7 @@ const jobCopy = {
   preprocessing_eeg: ["EEG preprocessing", "Preparing the EEG recording.", "AttenDx is checking usable resting-state intervals and extracting spectral features."],
   preprocessing_mri: ["MRI preprocessing", "Preparing the MRI scan.", "AttenDx is generating the gray-matter representation."],
   processing_behavior: ["Behavioral processing", "Checking cognitive measurements.", "AttenDx is applying the frozen behavioral feature transformations."],
-  feature_validation: ["Feature validation", "Checking extracted features.", "AttenDx is verifying the input shapes for Model 3."],
+  feature_validation: ["Feature validation", "Checking extracted features.", "AttenDx is verifying the input shapes for AMFN."],
   fusion: ["Multimodal fusion", "Bringing the perspectives together.", "AMFN is evaluating the saved inputs. Browser-task inputs are experimental proxies."],
   report: ["Report generation", "Preparing your report.", "Your report will appear here and in Analysis history when it is saved."],
   complete: ["", "Your report is ready.", "Your multimodal analysis is complete."],
