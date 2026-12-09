@@ -1,6 +1,6 @@
 # Base training source
 
-[`training_source.py`](training_source.py) adapts the actual archived `TRAINING_SOURCE.py` to take explicitly configured private inputs. It retains all base classifiers and the historical base-only comparison. For the final AMFN Model 3 experiment, use the [final fusion workflow](../fusion/README.md); it consumes the definitions before the base-only comparison, not the earlier comparison or its out-of-fold predictions.
+[`training_source.py`](training_source.py) adapts the actual archived `TRAINING_SOURCE.py` to take explicitly configured private inputs. It retains all base classifiers and the historical base-only comparison. For the final AMFN experiment, use the [final fusion workflow](../fusion/README.md); it consumes the definitions before the base-only comparison, not the earlier comparison or its out-of-fold predictions.
 
 ## Provenance
 

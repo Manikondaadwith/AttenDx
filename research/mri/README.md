@@ -1,6 +1,6 @@
 # Structural MRI research source
 
-This directory contains a share-safe adaptation of the recovered MRI workflow for **Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification**. It is separate from the serving backend and not a replacement for the frozen AMFN Model 3 artifact.
+This directory contains a share-safe adaptation of the recovered MRI workflow for **Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification**. It is separate from the serving backend and not a replacement for the frozen AMFN artifact.
 
 ## Upstream acquisition selection and preprocessing
 

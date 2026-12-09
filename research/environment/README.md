@@ -1,6 +1,6 @@
 # Historical research environments
 
-This is an evidence inventory, not an exact lockfile for the original AMFN Model 3 training run. The research notebooks ran in more than one Kaggle session, and the separately pinned [deployment environment](../../backend/amfn/requirements.txt) is not interchangeable with a historical training environment.
+This is an evidence inventory, not an exact lockfile for the original AMFN training run. The research notebooks ran in more than one Kaggle session, and the separately pinned [deployment environment](../../backend/amfn/requirements.txt) is not interchangeable with a historical training environment.
 
 Evidence labels: **observed** means a saved log, manifest, or archive field directly shows the value for that specific stage; **declared** means the source requested a package or behavior; **inferred** means only adjacent-run evidence supports a candidate. **Unavailable** means the inspected records did not establish the value.
 

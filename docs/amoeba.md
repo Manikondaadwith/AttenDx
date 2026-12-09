@@ -2,7 +2,7 @@
 
 Amoeba is AttenDx’s in-app guide. It helps people find their next step, explains EEG, MRI and cognitive assessment concepts, and answers supported questions about saved reports. It does not run the classification model, modify records or provide a diagnosis.
 
-Amoeba can explain the project’s research, *Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification*, and its AMFN Model 3 classification approach.
+Amoeba can explain the project’s research, *Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification*, and its AMFN classification approach.
 
 ## Saved reports and general chat
 

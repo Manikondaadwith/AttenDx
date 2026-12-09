@@ -1,6 +1,6 @@
 # Frozen-model numerical parity
 
-This is a read-only verification of the archived AMFN Model 3 experiment associated with *Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification*. It does not retrain, read production accounts, change artifacts or thresholds, or publish participant-level data.
+This is a read-only verification of the archived AMFN experiment associated with *Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification*. It does not retrain, read production accounts, change artifacts or thresholds, or publish participant-level data.
 
 ## Evidence and limits
 

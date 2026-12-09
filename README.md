@@ -2,7 +2,7 @@
 
 ## Multimodal Neuroimaging and Behavioral Feature Fusion for ADHD Classification
 
-AttenDx studies whether resting-state EEG, T1-weighted structural MRI, and objective cognitive performance provide complementary signals for distinguishing ADHD from explicit NoDX in the Healthy Brain Network (HBN). The research software implements the frozen AMFN Model 3 ensemble and exposes its outputs through a research-use web application.
+AttenDx studies whether resting-state EEG, T1-weighted structural MRI, and objective cognitive performance provide complementary signals for distinguishing ADHD from explicit NoDX in the Healthy Brain Network (HBN). The research software implements the frozen Attention-free Multimodal Fusion Network (AMFN) ensemble and exposes its outputs through a research-use web application.
 
 ## Dataset and cohort
 
@@ -38,11 +38,11 @@ The original-source research inputs include recorded ACE_SAAT outcomes from two 
 
 The attention and executive-function classifier uses seven-input regularized discriminant analysis: five SAAT features and original NIH Toolbox Flanker and Card Sort scores. The attention-only classifier uses class-balanced, regularized logistic regression on the five SAAT features. Each classifier is averaged across its eight fitted members; the two resulting scores are then averaged.
 
-### AMFN Model 3 and evaluation
+### AMFN and evaluation
 
-![Figure 1. AMFN Model 3 — Multimodal Classification Architecture](public/assets/amfn-model-architecture.png)
+![Figure 1. AMFN — Multimodal Classification Architecture](public/assets/amfn-model-architecture.png)
 
-AMFN Model 3 combines the three modality scores by late fusion. It clips each score to [10⁻⁵, 1 − 10⁻⁵] before the weighted sum. The weights sum to one, with a minimum of 0.05 per modality, and are learned by minimizing class-balanced binary cross-entropy with shrinkage toward equal weights.
+AMFN combines the three modality scores by late fusion. It clips each score to [10⁻⁵, 1 − 10⁻⁵] before the weighted sum. The weights sum to one, with a minimum of 0.05 per modality, and are learned by minimizing class-balanced binary cross-entropy with shrinkage toward equal weights.
 
 The weighted sum is standardized with frozen fusion-head parameters. The calibrator separately centers and scales that standardized score using parameters learned from held-out development predictions, then applies a positive-slope sigmoid. The frozen calibrated cutoff is `0.8233600276082677`. At exact equality, a fusion-head standardized score below `-0.5979124618052899` maps to NoDX; otherwise the case maps to ADHD.
 
@@ -78,7 +78,7 @@ Average precision (AP) is computed with `average_precision_score`; it is not tra
 
 ![Figure 2. AttenDx — Layered System Architecture](docs/diagrams/system-architecture.svg)
 
-The [web application](https://atten-dx.vercel.app/) supports consent-gated multimodal intake, authenticated recording uploads, standalone cognitive assessments, signed original-source cognitive PDF import, compatible History reuse, report views and PDFs. Report notifications follow account preferences and authorization rules. Saved reports used in demonstrations illustrate application behavior; they are not additional validation cases.
+The [web application](https://atten-dx.vercel.app/) supports consent-gated multimodal intake, authenticated recording uploads, standalone cognitive assessments, signed original-source cognitive PDF import, compatible History reuse, report views and PDFs. Assessment email notifications are enabled by default and can be disabled in Account Settings. Standard authorized multimodal delivery includes both canonical assessment PDFs and a secure View Report link; standalone cognitive delivery includes the cognitive PDF. The independent worker also handles delay and failure notices, document retries and secure-link fallback where required. Saved reports used in demonstrations illustrate application behavior; they are not additional validation cases.
 
 React/Vite runs on Vercel; the Node API gateway connects to FastAPI in a private Hugging Face Space. The cloud implementation uses Turso, private artifact storage, a scientific worker and ZeroGPU dispatch for supported MRI processing. Gmail supports a separate report-notification worker. [Amoeba](docs/amoeba.md) handles navigation and general research explanations, with a separate local path for saved-report questions; general AI chat uses Groq and does not perform scientific inference. See [release verification](docs/release-verification.md) for deployed revisions.
 
