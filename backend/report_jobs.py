@@ -8,16 +8,18 @@ import struct
 import threading
 import time
 import uuid
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 from fastapi import HTTPException
 
-from auth import db, send_email
+from auth import account_email_enabled, db, send_email
 from mail_delivery import (COGNITIVE_FILENAME, MULTIMODAL_FILENAME, DeliveryUncertain,
-                           attachment_eligible, email_preference_enabled, report_notification,
+                           email_preference_enabled, report_attachment_authorized, report_notification,
                            retire_expired_delivery, validated_pdfs)
+from report_lifecycle import (PDF_NOTICE_ATTEMPT, PDF_RETRY_DELAYS, deliver_notice_next, enqueue_notice,
+                              processing_status, public_progress, record_interruption, record_phase, record_start, set_document_state)
 from report_pdf import render_pdf as _render_pdf
 from file_validation import edf_timeline_preview, matlab_eeg_timeline_preview, nifti_intensity_preview
 
@@ -91,6 +93,21 @@ def public_job(row, conn=None, *, report_available=None):
     if row is None:
         return None
     result = {key: row[key] for key in ("job_id", "session_id", "kind", "phase", "status", "report_id", "email_status", "email_delivery", "error")}
+    if conn is not None and row["kind"] in ("multimodal", "cognitive_mail"):
+        progress = public_progress(conn, row, time.time())
+        if row["kind"] != "multimodal":
+            progress.pop("processing_status")
+        result.update(progress)
+    elif row["kind"] in ("multimodal", "cognitive_mail"):
+        keys = row.keys()
+        if "document_status" in keys:
+            result["document_status"] = row["document_status"] or "unknown"
+        if "email_attachment_count" in keys:
+            result["email_attachment_count"] = row["email_attachment_count"]
+        if row["kind"] == "multimodal" and "queued_at" in keys:
+            result["processing_status"] = processing_status(
+                row["status"], row["phase"], row["lease_until"], row["queued_at"],
+                row["phase_started_at"], row["interrupted_at"], time.time())
     if conn is not None and row["kind"] == "multimodal" and row["status"] == "completed":
         report = conn.execute("""SELECT 1 FROM classification_reports r
             JOIN analysis_runs a ON a.run_id=r.run_id AND a.status='completed'
@@ -98,7 +115,8 @@ def public_job(row, conn=None, *, report_available=None):
             (row["report_id"], row["owner_user_id"], row["session_id"], VERSION)).fetchone()
         report_available = bool(report)
     if report_available is False and row["kind"] == "multimodal" and row["status"] == "completed":
-        result.update(report_id=None, status="failed", error="The saved multimodal report is unavailable.")
+        result.update(report_id=None, status="failed", processing_status="failed",
+                      error="The saved multimodal report is unavailable.")
     return result
 
 
@@ -253,21 +271,20 @@ def public_app_url():
     return None
 
 
-def multimodal_attachment_eligible(subject, age, *, opted_in=True):
-    return attachment_eligible(adult_self=subject == "self" and age is not None and age >= 18,
-                               opted_in=opted_in)
-
-
 def report_email(address, report_id, pdf=None):
     return report_notification(public_app_url(), address, report_id, pdf=pdf)
+
+
+class ReportMailSizeLimit(ValueError):
+    """Canonical documents exist but are too large for email."""
 
 
 def report_mail_pdf(conn, report_id, owner):
     from pdf_delivery import saved_report_pdf
 
     pdf = saved_report_pdf(conn, report_id, owner, render_pdf)
-    if not isinstance(pdf, bytes) or not pdf.startswith(b"%PDF-") or len(pdf) > 4_000_000:
-        raise ValueError("Invalid report PDF or attachment above limit.")
+    if not isinstance(pdf, bytes) or not pdf.startswith(b"%PDF-"):
+        raise ValueError("Invalid report PDF.")
     return pdf
 
 
@@ -278,27 +295,10 @@ def report_mail_attachments(conn, report_id, owner):
     state, cognitive = associated_cognitive_document(conn, report_id, owner, prepare=True)
     if state != "ready":
         raise ValueError("Associated cognitive report PDF unavailable.")
+    if isinstance(cognitive, bytes) and cognitive.startswith(b"%PDF-") and len(combined) + len(cognitive) > 4_000_000:
+        raise ReportMailSizeLimit("Canonical report attachments exceed the email size limit.")
     validated_pdfs((combined, cognitive), maximum_bytes=4_000_000)
     return ((MULTIMODAL_FILENAME, combined), (COGNITIVE_FILENAME, cognitive))
-
-
-def prepare_completed_documents(report_id, owner):
-    """Best-effort first preparation; a PDF failure never fails the model job."""
-    from pdf_delivery import associated_cognitive_document, saved_report_pdf
-
-    def multimodal(conn):
-        return saved_report_pdf(conn, report_id, owner, render_pdf)
-
-    def cognitive(conn):
-        return associated_cognitive_document(conn, report_id, owner, prepare=True)
-
-    for document in (multimodal, cognitive):
-        try:
-            with closing(db()) as conn:
-                document(conn)
-        except Exception as exc:
-            # The authorized download can retry independently of the queue.
-            log.warning("Completed report document preparation deferred (%s)", type(exc).__name__)
 
 
 def run_next(conn):
@@ -316,22 +316,28 @@ def run_next(conn):
     if job:
         conn.execute("UPDATE report_jobs SET status='running',phase='validating',lease_until=? WHERE job_id=?",
                      (lease, job["job_id"]))
+        record_start(conn, job["job_id"], now)
     conn.commit()
     if job is None:
         return False
     is_model = job["kind"] == "multimodal"
     model_version = MODEL_VERSION if is_model else VERSION
 
+    current_phase = "validating"
+
     def heartbeat(phase):
-        nonlocal lease
+        nonlocal lease, current_phase
         current = time.time()
         next_lease = current + 300
         with conn:
             claimed = conn.execute("""UPDATE report_jobs SET lease_until=?, phase=?
                 WHERE job_id=? AND status='running' AND lease_until=? AND lease_until>?""",
                 (next_lease, phase, job["job_id"], lease, current)).rowcount
+            if claimed and current_phase != phase:
+                record_phase(conn, job["job_id"], current)
         if claimed:
             lease = next_lease
+            current_phase = phase
         return bool(claimed)
 
     try:
@@ -355,6 +361,8 @@ def run_next(conn):
                 WHERE job_id=? AND status='running' AND lease_until=? AND lease_until>?""",
                 (report_id, job["job_id"], lease, time.time())).rowcount
             if claimed:
+                if is_model and job["email_delivery"] == "pdf_attachment":
+                    set_document_state(conn, job["job_id"], "preparing")
                 values = (job["job_id"], job["owner_user_id"], snapshot["participant_id"], job["session_id"])
                 conn.execute("""INSERT INTO analysis_runs(run_id,owner_user_id,participant_id,session_id,status,model_version,started_at,completed_at,result_json)
                     VALUES(?,?,?,?,'completed',?,?,?,?)""", (*values, model_version, started_at, completed_at, encoded))
@@ -364,11 +372,14 @@ def run_next(conn):
                              (int(time.time()), job["session_id"], job["owner_user_id"]))
         if claimed and is_model:
             log.info("Saved research result for analysis %s at %s", job["session_id"], completed_at)
-            prepare_completed_documents(report_id, job["owner_user_id"])
+            _mail_wake.set()
     except ScientificInterrupted:
         with conn:
-            conn.execute("""UPDATE report_jobs SET status='queued',phase='queued',lease_until=0
-                WHERE job_id=? AND status='running' AND lease_until=?""", (job["job_id"], lease))
+            changed = conn.execute("""UPDATE report_jobs SET status='queued',phase='queued',lease_until=0
+                WHERE job_id=? AND status='running' AND lease_until=?""", (job["job_id"], lease)).rowcount
+            if changed:
+                record_interruption(conn, job["job_id"], time.time())
+        _mail_wake.set()
     except Exception as exc:
         if isinstance(exc, ScientificFailure):
             error = str(exc)
@@ -378,75 +389,184 @@ def run_next(conn):
         with conn:
             conn.execute("""UPDATE report_jobs SET status='failed',error=?
                 WHERE job_id=? AND status='running' AND lease_until=?""", (error, job["job_id"], lease))
+        _mail_wake.set()
     return True
 
 
-def mail_recipient(conn, job_id, delivery, lease):
-    return conn.execute("""SELECT u.email,m.subject,m.age,s.consent_data_json FROM report_jobs j
-            JOIN users u ON u.user_id=j.owner_user_id AND u.email_verified=1
-            JOIN multimodal_intake m ON m.session_id=j.session_id AND m.email_delivery=j.email_delivery
+_COMPLETION_RECIPIENT = """SELECT u.email,j.owner_user_id,j.session_id,j.inputs_json,
+    s.consent_data_json,m.email_delivery AS intake_delivery FROM report_jobs j
+    JOIN users u ON u.user_id=j.owner_user_id AND u.email_verified=1
+    JOIN multimodal_intake m ON m.session_id=j.session_id AND m.email_delivery IN ('secure_link','pdf_attachment')
+    JOIN assessment_sessions s ON s.session_id=j.session_id AND s.owner_user_id=j.owner_user_id
+        AND s.consent_status='acknowledged' AND s.status<>'cancelled'
+    WHERE j.job_id=? AND j.status='completed' AND j.email_status=? AND j.next_email_at=?"""
+
+
+def _mail_allowed(conn, current, expected_email):
+    return (current and current["email"] == expected_email
+            and email_preference_enabled(current["consent_data_json"])
+            and account_email_enabled(conn, current["owner_user_id"]))
+
+
+def multimodal_attachment_eligible(current):
+    return current["intake_delivery"] == "pdf_attachment" and report_attachment_authorized(current["consent_data_json"],
+        owner=current["owner_user_id"], session_id=current["session_id"],
+        recipient=current["email"], inputs=current["inputs_json"])
+
+
+def _claim_document_work(conn, now, lease):
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        retire_expired_delivery(conn, "multimodal", now)
+        row = conn.execute("""SELECT j.job_id,j.email_attempts,j.email_delivery,j.owner_user_id,r.report_id,u.email,
+                COALESCE(p.document_attempts,0) AS document_attempts
+            FROM report_jobs j JOIN classification_reports r ON r.report_id=j.report_id
+                AND r.owner_user_id=j.owner_user_id AND r.session_id=j.session_id AND r.model_version<>?
+            JOIN analysis_runs a ON a.run_id=r.run_id AND a.status='completed'
+                AND a.owner_user_id=r.owner_user_id AND a.session_id=r.session_id
             JOIN assessment_sessions s ON s.session_id=j.session_id AND s.owner_user_id=j.owner_user_id
                 AND s.consent_status='acknowledged' AND s.status<>'cancelled'
-            WHERE j.job_id=? AND j.email_delivery=? AND j.email_status='sending' AND j.next_email_at=?""", (job_id, delivery, lease)).fetchone()
+            JOIN multimodal_intake m ON m.session_id=j.session_id AND m.email_delivery IN ('secure_link','pdf_attachment')
+            JOIN users u ON u.user_id=j.owner_user_id AND u.email_verified=1
+            LEFT JOIN report_job_progress p ON p.job_id=j.job_id
+            WHERE j.kind='multimodal' AND j.email_delivery IN ('secure_link','pdf_attachment')
+                AND j.status='completed' AND j.email_status='pending' AND j.next_email_at<=?
+            ORDER BY j.created_at LIMIT 1""", (VERSION, now)).fetchone()
+        if row:
+            # Preparation runs before the provider, so a crash can retry safely.
+            conn.execute("UPDATE report_jobs SET next_email_at=? WHERE job_id=?", (lease,row["job_id"]))
+        return row
 
 
-def deliver_next(conn):
+def _resolve_document_claim(conn, row, lease, status, *, delay=0, documents=None, attempts=None):
+    with conn:
+        claimed = conn.execute("""UPDATE report_jobs SET email_status=?,next_email_at=?
+            WHERE job_id=? AND email_status='pending' AND next_email_at=?""",
+            (status,time.time()+delay,row["job_id"],lease)).rowcount
+        if claimed and documents:
+            set_document_state(conn, row["job_id"], documents, attempts=attempts)
+            if attempts and attempts >= PDF_NOTICE_ATTEMPT:
+                enqueue_notice(conn, row["job_id"], "documents")
+
+
+def _document_failure(conn, row, lease):
+    attempts = row["document_attempts"] + 1
+    exhausted = attempts > len(PDF_RETRY_DELAYS)
+    _resolve_document_claim(conn, row, lease, "failed" if exhausted else "pending",
+        delay=0 if exhausted else PDF_RETRY_DELAYS[attempts-1],
+        documents="unavailable" if exhausted else "preparing", attempts=attempts)
+
+
+def _deliver_next(connection, *, sender=None):
+    sender = sender or send_email
     now = time.time()
-    conn.execute("BEGIN IMMEDIATE")
-    retire_expired_delivery(conn, "multimodal", now)
-    row = conn.execute("""SELECT j.job_id,j.email_attempts,j.email_delivery,j.owner_user_id,r.report_id,u.email
-        FROM report_jobs j JOIN classification_reports r ON r.report_id=j.report_id
-            AND r.owner_user_id=j.owner_user_id AND r.session_id=j.session_id AND r.model_version<>?
-        JOIN analysis_runs a ON a.run_id=r.run_id AND a.status='completed'
-        JOIN assessment_sessions s ON s.session_id=j.session_id AND s.owner_user_id=j.owner_user_id
-            AND s.consent_status='acknowledged' AND s.status<>'cancelled'
-        JOIN multimodal_intake m ON m.session_id=j.session_id AND m.email_delivery=j.email_delivery
-        JOIN users u ON u.user_id=j.owner_user_id AND u.email_verified=1
-        WHERE j.kind='multimodal' AND j.email_delivery IN ('secure_link','pdf_attachment')
-            AND j.status='completed' AND j.email_status='pending' AND j.next_email_at<=?
-        ORDER BY j.created_at LIMIT 1""", (VERSION, now)).fetchone()
-    if row:
-        conn.execute("UPDATE report_jobs SET email_status='sending',email_attempts=email_attempts+1,next_email_at=? WHERE job_id=?", (now+90,row["job_id"]))
-    conn.commit()
+    lease = now + 180
+    with connection() as conn:
+        row = _claim_document_work(conn, now, lease)
     if not row:
         return False
+    with connection() as conn:
+        current = conn.execute(_COMPLETION_RECIPIENT,
+                               (row["job_id"],"pending",lease)).fetchone()
+        if not _mail_allowed(conn, current, row["email"]):
+            _resolve_document_claim(conn, row, lease, "disabled")
+            return True
+    attachments = ()
+    over_size = False
+    if row["email_delivery"] == "pdf_attachment" and multimodal_attachment_eligible(current):
+        try:
+            with connection() as conn:
+                with conn:
+                    if conn.execute("""SELECT 1 FROM report_jobs WHERE job_id=?
+                            AND email_status='pending' AND next_email_at=?""",(row["job_id"],lease)).fetchone():
+                        set_document_state(conn,row["job_id"],"preparing")
+                attachments = report_mail_attachments(conn, row["report_id"], row["owner_user_id"])
+        except ReportMailSizeLimit:
+            over_size = True
+        except Exception as exc:
+            log.warning("AttenDx report PDF preparation deferred (%s)", type(exc).__name__)
+            with connection() as conn:
+                _document_failure(conn, row, lease)
+            return True
+    base = public_app_url()
+    if not base:
+        with connection() as conn:
+            _resolve_document_claim(conn, row, lease, "failed")
+        return True
+    with connection() as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        latest = conn.execute(_COMPLETION_RECIPIENT,
+                              (row["job_id"],"pending",lease)).fetchone()
+        if not _mail_allowed(conn, latest, row["email"]):
+            _resolve_document_claim(conn, row, lease, "disabled")
+            return True
+        if time.time() >= lease:
+            return True
+        attach = not over_size and row["email_delivery"] == "pdf_attachment" and multimodal_attachment_eligible(latest)
+        if attach and not attachments:
+            # Authorization changed while waiting; prepare again before sending.
+            _resolve_document_claim(conn, row, lease, "pending")
+            return True
+        message = report_notification(base, latest["email"], row["report_id"],
+                                      attachments=attachments if attach else ())
+        send_lease = time.time() + 180
+        claimed = conn.execute("""UPDATE report_jobs SET email_status='sending',
+            email_attempts=email_attempts+1,next_email_at=?
+            WHERE job_id=? AND email_status='pending' AND next_email_at=?""",
+            (send_lease,row["job_id"],lease)).rowcount
+        if not claimed:
+            return True
+        if attachments or over_size:
+            set_document_state(conn,row["job_id"],"ready")
+    status = "disabled"
     sent_mode = None
     try:
-        # Recheck the verified recipient and permission immediately before sending.
-        current = mail_recipient(conn, row["job_id"], row["email_delivery"], now + 90)
-        if (not current or current["email"] != row["email"]
-                or not email_preference_enabled(current["consent_data_json"])):
-            status = "failed"
-        else:
-            attach_intended = row["email_delivery"] == "pdf_attachment"
-            attachments = ()
-            if attach_intended and multimodal_attachment_eligible(current["subject"], current["age"]):
-                attachments = report_mail_attachments(conn, row["report_id"], row["owner_user_id"])
-            else:
-                report_mail_pdf(conn, row["report_id"], row["owner_user_id"])
-            latest = mail_recipient(conn, row["job_id"], row["email_delivery"], now + 90)
-            if (not latest or latest["email"] != row["email"] or time.time() >= now + 90
-                    or not email_preference_enabled(latest["consent_data_json"])):
-                status = "failed"
-            else:
-                attach = attach_intended and multimodal_attachment_eligible(latest["subject"], latest["age"])
-                if attach and not attachments:
-                    raise ValueError("Attachment permission changed during preparation.")
-                send_email(report_notification(public_app_url(), latest["email"], row["report_id"],
-                                               attachments=attachments if attach else ()))
-                status = "sent"
-                sent_mode = "pdf_attachment" if attach else "secure_link"
+        # Verify again after the durable provider claim, just before sending.
+        with connection() as conn:
+            final = conn.execute(_COMPLETION_RECIPIENT,
+                                 (row["job_id"],"sending",send_lease)).fetchone()
+            allowed = _mail_allowed(conn, final, latest["email"])
+        if allowed and time.time() < send_lease:
+            if attach and not multimodal_attachment_eligible(final):
+                attach = False
+                message = report_notification(base, final["email"], row["report_id"])
+            sender(message)
+            status = "sent"
+            sent_mode = "pdf_attachment" if attach else "secure_link"
     except DeliveryUncertain:
         status = "delivery_uncertain"
     except Exception as exc:
-        log.warning("Report email attempt failed for %s (%s)",row["job_id"],type(exc).__name__)
+        log.warning("AttenDx report email attempt failed (%s)",type(exc).__name__)
         status = "failed" if row["email_attempts"] >= 2 else "pending"
-    next_attempt = time.time() + (30 if row["email_attempts"] == 0 else 120)
-    conn.execute("""UPDATE report_jobs SET email_status=?,next_email_at=?,email_delivery=COALESCE(?,email_delivery)
-                     WHERE job_id=? AND email_status='sending' AND next_email_at=?""",
-                 (status,next_attempt,sent_mode,row["job_id"],now+90))
-    conn.commit()
+    retry_delay = 30 if row["email_attempts"] == 0 else 120
+    with connection() as conn, conn:
+        changed = conn.execute("""UPDATE report_jobs SET email_status=?,next_email_at=?,email_delivery=COALESCE(?,email_delivery)
+            WHERE job_id=? AND email_status='sending' AND next_email_at=?""",
+            (status,time.time()+retry_delay,sent_mode,row["job_id"],send_lease)).rowcount
+        if changed and status == "sent":
+            set_document_state(conn,row["job_id"],"ready" if attachments or over_size else "unknown",
+                               attachment_count=len(attachments) if attach else 0)
     return True
+
+
+def deliver_next(conn=None, *, sender=None):
+    """Complete one independent queue operation; tests may supply a SQLite connection."""
+    return _deliver_next((lambda: nullcontext(conn)) if conn is not None else (lambda: closing(db())), sender=sender)
+
+
+def _email_work_iteration(deliver_cognitive_next):
+    def deliver_status():
+        with closing(db()) as conn:
+            return deliver_notice_next(conn, public_app_url(), send_email)
+
+    worked = False
+    for operation in (deliver_cognitive_next, deliver_next, deliver_status):
+        try:
+            worked = operation() or worked
+        except Exception as exc:
+            # A transient failure in one queue must not hold up either of the others.
+            log.warning("AttenDx email queue operation failed (%s)", type(exc).__name__)
+    return worked
 
 
 def wake_worker():
@@ -468,9 +588,7 @@ def _serve(science):
                 with closing(db()) as conn:
                     worked = run_next(conn)
             else:
-                cognitive_delivered = deliver_cognitive_next()
-                with closing(db()) as conn:
-                    worked = deliver_next(conn) or cognitive_delivered
+                worked = _email_work_iteration(deliver_cognitive_next)
             if worked:
                 continue
         except Exception as exc:

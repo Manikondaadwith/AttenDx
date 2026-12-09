@@ -1,7 +1,9 @@
+import ReportDeliveryNote from "../components/ReportDeliveryNote.jsx";
+import { reportDeliveryInProgress, updateReportDelivery } from "../services/reportDeliveryState.js";
 import { useReportDownload } from "../services/useReportDownload.js";
 import Model3Results from "./Model3Results.jsx";
 import { useEffect, useMemo, useState } from "react";
-import { Activity, ArrowLeft, Brain, Download, FileText, Printer, Mail } from "lucide-react";
+import { Activity, ArrowLeft, Brain, Download, FileText, Printer } from "lucide-react";
 import { SliceCanvas } from "../components/ReportIllustrations.jsx";
 import { ResearchEvidence } from "./EvidenceBrief.jsx";
 import "./report.css";
@@ -104,10 +106,6 @@ function BehavioralReport({ behavioral }) {
   </section>;
 }
 
-export function emailStatusLabel(status) {
-  return { pending: "Email queued", sending: "Sending email", sent: "Email sent", failed: "Email could not be sent", delivery_uncertain: "Delivery unconfirmed. Check your inbox." }[status];
-}
-
 function AcquiredData({ report }) {
   return <>
     <EEGTimeline trace={report.eeg?.timeline} timelineNote={report.eeg?.timeline_note}/>
@@ -142,7 +140,7 @@ export default function Analysis({ reportId, onOpenSession, onBack, onReportLoad
   }, [item, reportId, onReportLoaded]);
 
   const jobId = item?.job_id;
-  const pendingEmail = ["pending", "sending"].includes(item?.email_status);
+  const pendingEmail = reportDeliveryInProgress(item);
   useEffect(() => {
     if (!jobId || !pendingEmail) return;
     let active = true;
@@ -151,9 +149,8 @@ export default function Analysis({ reportId, onOpenSession, onBack, onReportLoad
       try {
         const job = await getAnalysisJob(jobId);
         if (!active) return;
-        setItem(current => current?.job_id === jobId && current.email_status !== job.email_status
-          ? { ...current, email_status: job.email_status } : current);
-        if (["sent", "failed"].includes(job.email_status)) return;
+        setItem(current => current?.job_id === jobId ? updateReportDelivery(current,job) : current);
+        if (!reportDeliveryInProgress(job)) return;
       } catch { /* The next check can recover a temporary connection failure. */ }
       if (active) timer = setTimeout(syncDelivery, 15000);
     }
@@ -173,7 +170,6 @@ export default function Analysis({ reportId, onOpenSession, onBack, onReportLoad
 
   const report = item.report || {};
   const date = new Date(item.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  const emailStatus = emailStatusLabel(item.email_status);
   const hasAssociatedCognitive = item.cognitive_pdf_available === true;
   const associatedButton = hasAssociatedCognitive ? () => documents.download("associated-cognitive", reportId) : undefined;
   const cognitiveDownloading = documents.pending?.kind === "associated-cognitive";
@@ -201,7 +197,7 @@ export default function Analysis({ reportId, onOpenSession, onBack, onReportLoad
       <p className="ev-kicker">Executive overview</p><h2>What this session contains</h2>
       <p>Recording previews and exploratory task measurements are shown wherever the session contains them. A classifier score and decision are unavailable. File checks cover structure and scientific quality control is pending.</p>
       <dl className="ev-file-details">{["eeg","mri"].map(modality=><div key={modality}><dt>{modality.toUpperCase()} file check</dt><dd>{report[modality]?.validation_status === "passed" ? "Structure checked" : report[modality]?.filename ? "Requires review" : "Unavailable"}</dd></div>)}</dl>
-      {emailStatus && <p role="status"><Mail size={15}/> {emailStatus}</p>}
+      <ReportDeliveryNote item={item}/>
     </section>
     <AcquiredData report={report}/>
     <BehavioralReport behavioral={report.behavioral}/>

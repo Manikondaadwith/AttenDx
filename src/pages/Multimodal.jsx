@@ -1,6 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Activity, Brain, Scan, ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, FileText, Mail, Upload } from "lucide-react";
+import { Activity, Brain, Scan, ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, FileText, Upload } from "lucide-react";
 import { EEGArt, MRIArt, CognitiveArt } from "../components/MultimodalArt.jsx";
+import ReportDeliveryNote from "../components/ReportDeliveryNote.jsx";
+import { analysisStatusLabel } from "../services/reportDeliveryState.js";
 import ConvergenceSculpture from "../components/ConvergenceSculpture.jsx";
 import { uploadResearchFileWithProgress } from "../api.js";
 import { usesVercelGateway } from "../services/apiUrl.js";
@@ -74,8 +76,11 @@ function DetailsForm({ previous, onSave, busy, heading, autoReportEmail }) {
   const [fields, setFields] = useState(() => ({
     subject:previous?.subject || "", age:previous?.age ?? "", sex_male:previous?.sex_male ?? "", use:previous?.use ?? "unspecified",
     adult_permission:false, guardian_permission:false, assent:false, authorized_use:false,
+    pdf_email_authorized:previous?.pdf_email_authorized === true,
   }));
   const minor = fields.age !== "" && Number(fields.age) < 18;
+  const canRequestPdfDelivery = autoReportEmail && Boolean(fields.subject) && fields.age !== "";
+  const canRecordOwnPdfPermission = canRequestPdfDelivery && fields.subject === "self" && !minor && fields.use !== "existing";
   const requiresAuthorization = fields.subject === "other" || minor || fields.use === "existing";
   const valid = fields.subject && fields.age !== "" && Number(fields.age) >= 0 && Number(fields.age) <= 120
     && fields.sex_male !== "" && (minor ? fields.guardian_permission && fields.assent : fields.adult_permission)
@@ -83,7 +88,7 @@ function DetailsForm({ previous, onSave, busy, heading, autoReportEmail }) {
 
   function setField(name, value) {
     setFields(previous => ["subject","age"].includes(name)
-      ? { ...previous, [name]:value, adult_permission:false, guardian_permission:false, assent:false, authorized_use:false }
+      ? { ...previous, [name]:value, adult_permission:false, guardian_permission:false, assent:false, authorized_use:false, pdf_email_authorized:false }
       : { ...previous, [name]:value });
   }
   const permission = (name, label) => <label className="amfn-check">
@@ -93,7 +98,13 @@ function DetailsForm({ previous, onSave, busy, heading, autoReportEmail }) {
 
   return <form onSubmit={event => {
     event.preventDefault();
-    if (valid && !busy) onSave({ ...fields, age:Number(fields.age), sex_male:Number(fields.sex_male), auto_report_email:autoReportEmail });
+    if (!valid || busy) return;
+    const {pdf_email_authorized, ...details} = fields;
+    const delivery = canRequestPdfDelivery
+      ? (pdf_email_authorized ? {pdf_email_authorized:true, ...(canRecordOwnPdfPermission ? {use:"new"} : {})}
+        : previous?.pdf_email_authorized === true ? {pdf_email_authorized:false} : {})
+      : {};
+    onSave({ ...details, ...delivery, age:Number(fields.age), sex_male:Number(fields.sex_male), auto_report_email:autoReportEmail });
   }}>
     <h2 ref={heading} tabIndex={-1}>A few details.</h2>
     <p className="amfn-description">Before combining EEG, MRI and cognitive measurements, tell us about the individual being assessed.</p>
@@ -123,7 +134,7 @@ function DetailsForm({ previous, onSave, busy, heading, autoReportEmail }) {
         <details>
           <summary>Read consent and data information <ArrowDown size={13} aria-hidden="true"/></summary>
           <p>Follow the approved consent or data-use procedure that applies to your project and keep its records separately. This form records your confirmation. Participants can stop at any time. Research outputs do not establish a diagnosis.</p>
-          <p>Recordings and task measurements are stored with this account. Private report explanations stay within AttenDx and do not send participant measurements to the external chat provider. If notifications are on in Account Settings, your verified address receives a report notification when delivery is available. Eligible adult self-assessments may include a PDF attachment; reports for other participants and minors use secure sign-in links.</p>
+          <p>Recordings and task measurements are stored with this account. Private report explanations stay within AttenDx and do not send participant measurements to the external chat provider. If notifications are on in Account Settings, your verified address receives a report notification when delivery is available. PDF email requires separate authorization for the exact recipient and records. When that authorization is not verified, email only contains a secure report link.</p>
         </details>
         {minor ? <>
           {permission("guardian_permission","A parent or legal guardian gave permission under the applicable procedure.")}
@@ -134,6 +145,9 @@ function DetailsForm({ previous, onSave, busy, heading, autoReportEmail }) {
         {requiresAuthorization && permission("authorized_use",fields.use==="existing"
           ? "The research authorization covers reuse of these measurements."
           : "I am authorized to use these measurements for this assessment, including any previously collected data.")}
+        {canRequestPdfDelivery && permission("pdf_email_authorized", canRecordOwnPdfPermission
+          ? "These are my own recordings newly collected for this assessment, and I authorize emailing both assessment PDFs to my verified account address. Restricted sources still require separate approval."
+          : "Request both assessment PDFs at my verified account address. This request is not permission to send them. AttenDx uses a secure sign-in link unless recipient and document-delivery authorization are independently verified.")}
       </div>
     </fieldset>
     <MultimodalAction type="submit" disabled={!valid || busy}>{busy ? "Saving…" : "Continue"}</MultimodalAction>
@@ -309,28 +323,19 @@ function Cognitive({ stage, data, heading, onChoose, onBack, onPdf, onSelectHist
   </>;
 }
 
-function DeliveryNote({ job, onRetry, busy }) {
-  if (!job || !["secure_link", "pdf_attachment"].includes(job.email_delivery)) return null;
-  const copy = {
-    pending:"Sending your report to your email…",
-    sending:"Sending your report to your email…",
-    sent:job.email_delivery === "pdf_attachment" ? "Report PDF sent to your email." : "Report access link sent to your email.",
-    failed:"Unable to send report email.",
-    delivery_uncertain:"Delivery unconfirmed. Check your inbox.",
-  }[job.email_status];
-  return copy && <p className="amfn-delivery-note" role="status"><Mail size={15} aria-hidden="true"/>{copy}
-    {job.email_status==="failed" && <button className="amfn-link" type="button" disabled={busy} onClick={onRetry}>Retry</button>}
-  </p>;
-}
-
 function Convergence({ visual, data, job, heading, onEdit, onChooseCognition, onStart, onHistory, onStartNew, onRetry, busy, jobError, onOpenReport }) {
   const completed = visual === "complete";
   const editing = ["failed", "cancelled"].includes(visual);
   const mesh = ["queued","running","failed","cancelled"].includes(visual) ? "ready" : visual;
-  const [kicker,title,copy] = jobCopy[visual === "preparing" || visual === "running" ? job?.phase : visual] || jobCopy[visual] || [
+  const [kicker,baseTitle,baseCopy] = jobCopy[visual === "preparing" || visual === "running" ? job?.phase : visual] || jobCopy[visual] || [
     "", "Everything comes together.", data.cognition_compatible ? "Your measurements are saved."
       : "Your recordings and descriptive cognitive measurements are saved.",
   ];
+  const unusuallyDelayed = ["queued","running"].includes(job?.status) && job?.processing_status === "delayed";
+  const workerInterrupted = ["queued","running"].includes(job?.status) && job?.processing_status === "interrupted";
+  const title = unusuallyDelayed || workerInterrupted ? analysisStatusLabel(job) : baseTitle;
+  const copy = workerInterrupted ? "The analysis stopped reporting progress. Your inputs are saved; check back here for updates."
+    : unusuallyDelayed ? "The analysis is taking longer than expected. Your request is saved and isn’t marked failed." : baseCopy;
   return <>
     <section className="amfn-convergence">
       <ConvergenceSculpture state={mesh}/>
@@ -357,7 +362,7 @@ function Convergence({ visual, data, job, heading, onEdit, onChooseCognition, on
         </div>
       </div>}
     </section>
-    {completed && <DeliveryNote job={job} onRetry={onRetry} busy={busy}/>}
+    {completed && <ReportDeliveryNote item={job} onRetry={onRetry} busy={busy}/>}
   </>;
 }
 

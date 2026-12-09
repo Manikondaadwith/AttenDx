@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import time
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -123,7 +124,7 @@ def submit_scientific_job(session_id, owner, expected_source=None):
     from contextlib import closing
     from datetime import datetime, timezone
     from uuid import uuid4
-    from auth import db
+    from auth import account_email_enabled, db
     from multimodal import ensure_editable
     from report_jobs import public_job, wake_worker
 
@@ -156,6 +157,11 @@ def submit_scientific_job(session_id, owner, expected_source=None):
         encoded = json.dumps(snapshot, sort_keys=True, allow_nan=False)
         fingerprint = hashlib.sha256((MODEL_VERSION + encoded).encode()).hexdigest()
         delivery = conn.execute("SELECT email_delivery FROM multimodal_intake WHERE session_id=?", (session_id,)).fetchone()[0]
+        from mail_delivery import email_preference_enabled
+        consent = session["consent_data_json"]
+        recipient = conn.execute("SELECT email FROM users WHERE user_id=? AND email_verified=1",(owner,)).fetchone()
+        if not recipient or not account_email_enabled(conn,owner) or not email_preference_enabled(consent):
+            delivery = "disabled"
         now = datetime.now(timezone.utc).isoformat()
         conn.execute("""INSERT INTO report_jobs
             (job_id,session_id,owner_user_id,fingerprint,inputs_json,created_at,kind,status,phase,email_status,email_delivery)
@@ -164,5 +170,7 @@ def submit_scientific_job(session_id, owner, expected_source=None):
             error=NULL,created_at=excluded.created_at,email_delivery=excluded.email_delivery WHERE report_jobs.status='failed'""",
             (str(uuid4()), session_id, owner, fingerprint, encoded, now, delivery))
         job = conn.execute("SELECT * FROM report_jobs WHERE session_id=? AND fingerprint=?", (session_id, fingerprint)).fetchone()
+        from report_lifecycle import record_submission
+        record_submission(conn,job["job_id"],time.time())
     wake_worker()
     return public_job(job)

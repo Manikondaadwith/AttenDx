@@ -401,7 +401,8 @@ class MultimodalTests(unittest.TestCase):
 
     def test_explicit_delivery_opt_out_survives_details_save(self):
         with patch.dict("os.environ", {"ATTENDX_ALLOW_GMAIL_REPORT_ATTACHMENTS": "true"}):
-            self.assertEqual(self.save_details().json()["email_delivery"], "pdf_attachment")
+            self.assertEqual(self.save_details().json()["email_delivery"], "secure_link")
+            self.assertEqual(self.save_details(pdf_email_authorized=True).json()["email_delivery"], "pdf_attachment")
             response = self.client.put(self.path+"/delivery", headers=self.owner, json={"mode":"disabled"})
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(self.save_details().json()["email_delivery"], "disabled")
@@ -759,6 +760,9 @@ class MultimodalTests(unittest.TestCase):
             denied = self.client.put(self.path + "/delivery", headers=self.owner, json={"mode": "pdf_attachment"})
         self.assertEqual(denied.status_code, 409)
         with patch.dict("os.environ", {"ATTENDX_ALLOW_GMAIL_REPORT_ATTACHMENTS": "true"}):
+            still_denied = self.client.put(self.path + "/delivery", headers=self.owner, json={"mode": "pdf_attachment"})
+            self.assertEqual(still_denied.status_code, 409)
+            self.assertEqual(self.save_details(pdf_email_authorized=True).status_code, 200)
             accepted = self.client.put(self.path + "/delivery", headers=self.owner, json={"mode": "pdf_attachment"})
             self.assertEqual(accepted.status_code, 200)
             self.assertEqual(accepted.json()["email_delivery"], "pdf_attachment")
@@ -770,10 +774,13 @@ class MultimodalTests(unittest.TestCase):
                 db.execute("""INSERT INTO classification_reports(report_id,run_id,owner_user_id,participant_id,session_id,
                     model_version,created_at,report_json) VALUES ('pdf-report','pdf-run','owner',?,?,'frozen-fixture','1','{}')""",
                            (participant, self.session_id))
+                inputs={"behavior_source_id":"fixture","assets":{"eeg":{"sha256":"fixture-eeg"},"mri":{"sha256":"fixture-mri"}},
+                        "cognitive_pdf_reference":{"kind":"browser_attempt","source_id":"fixture","owner_user_id":"owner",
+                            "session_id":self.session_id,"origin_id":self.session_id}}
                 db.execute("""INSERT INTO report_jobs(job_id,session_id,owner_user_id,fingerprint,inputs_json,created_at,
                     kind,status,report_id,email_delivery) VALUES
-                    ('pdf-job',?,'owner','fixture','{}','1','multimodal','completed','pdf-report','pdf_attachment')""",
-                           (self.session_id,))
+                    ('pdf-job',?,'owner','fixture',?,'1','multimodal','completed','pdf-report','pdf_attachment')""",
+                           (self.session_id,json.dumps(inputs)))
             pdf = b"%PDF-1.4\nCombined\n%%EOF\n"
             cognitive = b"%PDF-1.4\nCognitive\n%%EOF\n"
             with (closing(auth.db()) as db, patch.object(report_jobs, "render_pdf", return_value=pdf),

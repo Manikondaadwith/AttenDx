@@ -1,3 +1,4 @@
+import ReportDeliveryNote from "../components/ReportDeliveryNote.jsx";
 import { Activity, Brain, Download, Layers } from "lucide-react";
 import "./model3Results.css";
 import EEGResults from "./EEGResults.jsx";
@@ -35,6 +36,7 @@ export default function Model3Results({item,download,downloading,downloadError,p
     {preview&&<div className="m3-preview" role="status">Development preview · Illustrative measurements and model output</div>}
     <header className="m3-page-head"><div><p className="m3-kicker">AttenDx research report</p><h1>Analysis results</h1><p>{item.assessment_id} · {new Date(item.created_at).toLocaleDateString()}</p></div>
       <button className="secondary-button" disabled={downloading || downloadPending} onClick={download}><Download size={16}/>{downloading?"Preparing…":preview?"Print preview PDF":"Download multimodal PDF"}</button></header>
+    {!preview && <ReportDeliveryNote item={item}/>}
     {downloadError&&<p role="alert">{downloadError}</p>}
     <nav className="m3-nav" aria-label="Report sections">{["Overview","EEG","MRI","Cognition"].map(name=><a key={name} href={`#m3-${name.toLowerCase()}`}>{name}</a>)}</nav>
     <section className="m3-section" id="m3-overview">

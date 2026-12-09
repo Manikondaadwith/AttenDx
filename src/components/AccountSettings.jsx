@@ -2,7 +2,7 @@ import { pilotAssessmentUrl } from "../services/pilotAssessmentUrl.js";
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 
-export default function AccountSettings({ onClose, onDeleted, user, onUpdated, autoReportEmail=true, onAutoReportEmail }) {
+export default function AccountSettings({ onClose, onDeleted, user, onUpdated, autoReportEmail=true, onAutoReportEmail, emailPreferenceBusy=false, emailPreferenceError="" }) {
   const [name, setName] = useState(user?.name || "");
   const [saved, setSaved] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -73,7 +73,16 @@ export default function AccountSettings({ onClose, onDeleted, user, onUpdated, a
         {saved && <p role="status">Your name has been saved.</p>}
         <button className="primary-button" disabled={busy || !name.trim() || name.trim() === user?.name}>{busy ? "Saving…" : "Save changes"}</button>
       </form>
-      {onAutoReportEmail && <div className="account-profile-form"><label style={{display:"flex",alignItems:"center",gap:"10px"}}><input type="checkbox" style={{width:"auto"}} checked={autoReportEmail} onChange={event=>onAutoReportEmail(event.target.checked)}/> Send report notifications for new assessments</label><small>Saved for this account in this browser. Applies to new assessments when email delivery is available and the required consent is recorded. It does not affect previously queued emails.</small></div>}
+      {onAutoReportEmail && <div className="account-profile-form">
+        <label style={{display:"flex",alignItems:"center",gap:"10px"}}><input type="checkbox" style={{width:"auto"}} checked={autoReportEmail}
+          disabled={emailPreferenceBusy} onChange={event=>onAutoReportEmail(event.target.checked)}/> Send assessment emails</label>
+        <small>Applies across your account to report, failure and delay emails. It won’t recall emails already sent or affect sign-in and account security emails.</small>
+        {emailPreferenceBusy && <small role="status">Checking or saving this setting…</small>}
+        
+        {emailPreferenceError && <p role="alert">{emailPreferenceError}</p>}
+        {emailPreferenceError && !autoReportEmail && <button type="button" className="text-button" disabled={emailPreferenceBusy}
+          onClick={()=>onAutoReportEmail(false)}>Save email opt-out across devices</button>}
+      </div>}
       <div className="account-danger-copy"><strong>Delete account</strong><p>Permanently remove your account, files, and reports.</p></div>
       <div className="account-settings-actions">
         <button className="secondary-button" disabled={busy} onClick={onClose}>Close</button>

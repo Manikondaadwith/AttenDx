@@ -20,17 +20,19 @@ class AutoReportEmailTests(unittest.TestCase):
                 c.execute('INSERT INTO users(email,name,participant_id,password_hash,created_at,user_id) VALUES(?,?,?,?,?,?)',(owner+'@example.invalid',owner,'PT-'+owner,'',1,owner))
         self.client=stack.enter_context(closing(TestClient(main.app)))
         self.headers={'Authorization':'Bearer '+auth.token_for('owner@example.invalid','owner','PT-owner')}
-    def finish_cognitive(self, auto=None, age=18):
+    def finish_cognitive(self, auto=None, age=18, pdf_email_authorized=False, before_finish=None):
         preference={} if auto is None else {"auto_report_email":auto}
-        s=self.client.post('/api/workspace-analyses',headers=self.headers,json={'analysis_type':'cognitive','cognitive_acknowledged':True,'cognitive_age':age,'guardian_acknowledged':True,'child_assent':True,'authorized_use':True,**preference}).json()
+        s=self.client.post('/api/workspace-analyses',headers=self.headers,json={'analysis_type':'cognitive','cognitive_acknowledged':True,'cognitive_age':age,'guardian_acknowledged':True,'child_assent':True,'authorized_use':True,'pdf_email_authorized':pdf_email_authorized,**preference}).json()
+        if before_finish is not None:
+            before_finish(s["session_id"])
         events=[dict(task_name='saat',condition=condition,trial_index=i,is_scored=True,trial_valid=True,stimulus_position='upper' if i<=targets else 'lower') for condition,targets in [('sustained_attention',28),('inhibitory_control',12)] for i in range(1,41)] + [dict(task_name=task,trial_index=i,is_scored=True,trial_valid=True) for task,count in [('flanker',20),('card_sort',16)] for i in range(1,count+1)]
         attempt=dict(session_id='test-'+s['session_id'],assessment_session_id=s['session_id'],participant_id=s['participant_id'],task_version=report_jobs.FOCUS_VERSION,status='completed',started_at='2026-11-27T10:00:00Z',completed_at='2026-11-27T10:04:00Z',data={'events':events,'task_summaries':{'flanker':{'attendx_flanker_accuracy_overall':1}}})
         for _ in range(2):
             r=self.client.post('/api/behavioral-sessions',headers=self.headers,json=attempt);self.assertEqual(r.status_code,200,r.text)
             self.assertIsNone(r.json()["task_summaries"]["flanker"]["attendx_flanker_accuracy_overall"])
         return s['session_id']
-    def test_default_mail_same_pdf_single_queue(self):
-        sid=self.finish_cognitive()
+    def test_authorized_mail_same_pdf_single_queue(self):
+        sid=self.finish_cognitive(pdf_email_authorized=True)
         with closing(auth.db()) as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM report_jobs WHERE kind='cognitive_mail'").fetchone()[0],1)
         pdf=self.client.get('/api/assessment-sessions/'+sid+'/cognitive-pdf',headers=self.headers).content
@@ -39,13 +41,15 @@ class AutoReportEmailTests(unittest.TestCase):
             msg=BytesParser(policy=policy.default).parsebytes(send.call_args.args[0].as_bytes())
             self.assertEqual(msg['To'],'owner@example.invalid')
             attachment, = list(msg.iter_attachments())
+            self.assertNotIn("View Report",msg.get_body(("plain",)).get_content())
+            self.assertNotIn("View Report",msg.get_body(("html",)).get_content())
             self.assertEqual(attachment.get_filename(), "AttenDx-Cognitive-Assessment.pdf")
             self.assertEqual(attachment.get_payload(decode=True),pdf)
         self.assertEqual(self.client.get('/api/assessment-sessions/'+sid,headers=self.headers).json()['analysis_job']['email_status'],'sent')
     def test_disabled_and_other_participant(self):
         self.finish_cognitive(False)
         with closing(auth.db()) as c:self.assertEqual(c.execute('SELECT COUNT(*) FROM report_jobs').fetchone()[0],0)
-        for subject,age,expected in [('self',18,'pdf_attachment'),('other',18,'secure_link'),('self',16,'secure_link'),('other',16,'secure_link')]:
+        for subject,age,expected in [('self',18,'secure_link'),('other',18,'secure_link'),('self',16,'secure_link'),('other',16,'secure_link')]:
             sid=self.client.post('/api/workspace-analyses',headers=self.headers,json={'analysis_type':'multimodal'}).json()['session_id']
             r=self.client.put('/api/multimodal/'+sid+'/details',headers=self.headers,json={'subject':subject,'age':age,'sex_male':1,'use':'new','adult_permission':True,'guardian_permission':True,'assent':True,'authorized_use':True,'auto_report_email':True})
             self.assertEqual(r.status_code,200,r.text);self.assertEqual(r.json()['email_delivery'],expected)
@@ -63,7 +67,7 @@ class AutoReportEmailTests(unittest.TestCase):
         with closing(auth.db()) as c,c:c.execute("UPDATE assessment_sessions SET consent_data_json='{}' WHERE session_id=?",(sid,))
         with patch.object(cognitive_mail,'send_email') as send:
             self.assertTrue(cognitive_mail.deliver_cognitive_next());send.assert_not_called()
-        with closing(auth.db()) as c:self.assertEqual(c.execute('SELECT email_status FROM report_jobs').fetchone()[0],'failed')
+        with closing(auth.db()) as c:self.assertEqual(c.execute('SELECT email_status FROM report_jobs').fetchone()[0],'disabled')
     def test_retry_is_bounded(self):
         self.finish_cognitive()
         with patch.object(cognitive_mail,'send_email',side_effect=RuntimeError('synthetic failure')) as send:
@@ -107,14 +111,15 @@ class AutoReportEmailTests(unittest.TestCase):
         session=self.client.post('/api/workspace-analyses',headers=self.headers,json={'analysis_type':'multimodal'}).json()['session_id']
         route=f'/api/multimodal/{session}/details'
         details={'subject':'self','age':18,'sex_male':1,'use':'new','adult_permission':True}
-        self.assertEqual(self.client.put(route,headers=self.headers,json=details).json()['email_delivery'],'pdf_attachment')
+        self.assertEqual(self.client.put(route,headers=self.headers,json=details).json()['email_delivery'],'secure_link')
+        self.assertEqual(self.client.put(route,headers=self.headers,json={**details,'pdf_email_authorized':True}).json()['email_delivery'],'pdf_attachment')
         self.assertEqual(self.client.put(route,headers=self.headers,json={**details,'auto_report_email':False}).json()['email_delivery'],'disabled')
         self.assertEqual(self.client.put(route,headers=self.headers,json=details).json()['email_delivery'],'disabled')
         no_permission=self.client.put(route,headers=self.headers,json={**details,'adult_permission':False})
         self.assertEqual(no_permission.status_code,422)
 
     def test_cognitive_transport_falls_back_when_attachment_eligibility_changes(self):
-        sid=self.finish_cognitive()
+        sid=self.finish_cognitive(pdf_email_authorized=True)
         with patch.dict('os.environ',{'ATTENDX_ALLOW_GMAIL_REPORT_ATTACHMENTS':'false'}), patch.object(cognitive_mail,'send_email') as send:
             self.assertTrue(cognitive_mail.deliver_cognitive_next())
             self.assertFalse(cognitive_mail.deliver_cognitive_next())
@@ -181,11 +186,13 @@ class AutoReportEmailTests(unittest.TestCase):
         session = self.client.post("/api/workspace-analyses", headers=self.headers,
                                    json={"analysis_type":"multimodal"}).json()
         sid = session["session_id"]
-        details = {"subject":"self", "age":18, "sex_male":1, "use":"new", "adult_permission":True}
+        details = {"subject":"self", "age":18, "sex_male":1, "use":"new", "adult_permission":True,
+                   "pdf_email_authorized":True}
         configured = self.client.put(f"/api/multimodal/{sid}/details", headers=self.headers, json=details)
         self.assertEqual(configured.json()["email_delivery"], "pdf_attachment")
         participant = session["participant_id"]
-        snapshot = {"session_id": sid, "participant_id": participant}
+        snapshot = {"session_id": sid, "participant_id": participant, "behavior_source_id":"browser-proxy-"+attempt,
+                    "assets":{"eeg":{"sha256":"fixture-eeg"},"mri":{"sha256":"fixture-mri"}}}
         if with_source:
             snapshot["cognitive_pdf_reference"] = {
                 "kind": "browser_attempt", "source_id": "browser-proxy-"+attempt, "attempt_id": attempt,
@@ -201,6 +208,13 @@ class AutoReportEmailTests(unittest.TestCase):
                 kind,status,report_id,email_delivery) VALUES
                 ('fixture-job',?,'owner','fixture',?,'1','multimodal','completed','fixture-report','pdf_attachment')""",
                 (sid,json.dumps(snapshot)))
+        from mail_delivery import attachment_source_fingerprint
+        grant={"owner":"owner","session":sid,"recipient":"owner@example.invalid",
+               "source_fingerprint":attachment_source_fingerprint(snapshot),"evidence_reference":"synthetic authorization",
+               "document_delivery_authorized":True,"dataset_channel_authorized":True,"expires_at":2_100_000_000}
+        patcher=patch.dict("os.environ",{"ATTENDX_PDF_EMAIL_AUTHORIZATIONS":json.dumps([grant])})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         return sid
 
     def test_multimodal_worker_sends_exactly_two_canonical_pdf_downloads(self):
@@ -236,7 +250,7 @@ class AutoReportEmailTests(unittest.TestCase):
             conn.commit()
             self.assertTrue(report_jobs.deliver_next(conn))
             send.assert_not_called()
-            self.assertEqual(conn.execute("SELECT email_status FROM report_jobs").fetchone()[0],"failed")
+            self.assertEqual(conn.execute("SELECT email_status FROM report_jobs").fetchone()[0],"disabled")
 
     def test_multimodal_worker_drops_attachments_if_eligibility_is_revoked_during_prepare(self):
         sid = self.seed_completed_multimodal()
@@ -247,7 +261,8 @@ class AutoReportEmailTests(unittest.TestCase):
             # Emulate an administrative permission change while the worker
             # was preparing the files; intake cannot be edited after completion.
             with closing(auth.db()) as conn, conn:
-                conn.execute("UPDATE multimodal_intake SET subject='other' WHERE session_id=?", (sid,))
+                conn.execute("""UPDATE assessment_sessions SET consent_data_json=json_remove(
+                    consent_data_json,'$.pdf_email_authorization') WHERE session_id=?""", (sid,))
             return parts
 
         with (closing(auth.db()) as conn, patch.object(report_jobs, "report_mail_attachments", side_effect=changed),

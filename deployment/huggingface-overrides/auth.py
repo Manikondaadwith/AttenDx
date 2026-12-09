@@ -18,7 +18,7 @@ from mail_brand import add_branded_body
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 router = APIRouter(prefix="/api/auth", tags=["authentication"])
 log = logging.getLogger("attendx.auth")
@@ -51,6 +51,33 @@ class EmailOnlyRequest(BaseModel):
 
 class PasswordReset(Credentials):
     verification_token: str = Field(min_length=32, max_length=128)
+
+
+class AssessmentEmailPreference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool
+    migrate_legacy: StrictBool = False
+
+
+ACCOUNT_EMAIL_PREFERENCE_SCHEMA = "CREATE TABLE IF NOT EXISTS account_email_preferences (owner_user_id TEXT NOT NULL PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)))"
+
+
+def ensure_email_preference_schema(connection):
+    connection.execute(ACCOUNT_EMAIL_PREFERENCE_SCHEMA)
+
+
+def _account_email_preference(connection, owner):
+    return connection.execute("""
+        SELECT COALESCE(p.enabled, 1) AS enabled
+        FROM users u LEFT JOIN account_email_preferences p ON p.owner_user_id=u.user_id
+        WHERE u.user_id=? AND u.email_verified=1
+    """, (owner,)).fetchone()
+
+
+def account_email_enabled(connection, owner):
+    """Existing, verified accounts without an explicit preference default to enabled."""
+    row = _account_email_preference(connection, owner)
+    return row is not None and bool(row["enabled"])
 
 
 def db():
@@ -99,6 +126,7 @@ def db():
         connection.execute("ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0")
     connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_user_id ON users(user_id)")
     connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_normalized_email ON users(lower(trim(email)))")
+    ensure_email_preference_schema(connection)
     connection.executescript("""
         CREATE TABLE IF NOT EXISTS auth_email_challenges (
             purpose TEXT NOT NULL,
@@ -279,6 +307,8 @@ def db():
     if "email_delivery" not in job_columns:
         connection.execute("""UPDATE report_jobs SET email_status='disabled'
             WHERE email_delivery='disabled' AND email_status IN ('pending','sending')""")
+    from report_lifecycle import ensure_schema
+    ensure_schema(connection)
     behavioral_columns = {row[1] for row in connection.execute("PRAGMA table_info(behavioral_sessions)")}
     session_columns = {row[1] for row in connection.execute("PRAGMA table_info(assessment_sessions)")}
     asset_columns = {row[1] for row in connection.execute("PRAGMA table_info(uploaded_assets)")}
@@ -730,6 +760,60 @@ def restore_session(authorization: str | None = Header(default=None)):
     if not user:
         raise HTTPException(401, "Your saved session has expired. Please sign in again.")
     return account_response(user, False, token=token)
+
+
+def _preference_owner(authorization):
+    token = _bearer(authorization)
+    user = user_from_token(token) if token else None
+    if not user:
+        raise HTTPException(401, "Your saved session has expired. Please sign in again.")
+    return user["user_id"]
+
+
+def _preference_response(connection, owner):
+    row = _account_email_preference(connection, owner)
+    if row is None:
+        raise HTTPException(401, "Your saved session has expired. Please sign in again.")
+    return {"enabled": bool(row["enabled"])}
+
+
+@router.get("/assessment-email-preference")
+def get_assessment_email_preference(response: Response, authorization: str | None = Header(default=None)):
+    owner = _preference_owner(authorization)
+    response.headers["Cache-Control"] = "no-store"
+    connection = db()
+    try:
+        return _preference_response(connection, owner)
+    finally:
+        connection.close()
+
+
+@router.put("/assessment-email-preference")
+def put_assessment_email_preference(body: AssessmentEmailPreference, response: Response,
+                                    authorization: str | None = Header(default=None)):
+    owner = _preference_owner(authorization)
+    response.headers["Cache-Control"] = "no-store"
+    if body.migrate_legacy and body.enabled:
+        raise HTTPException(422, "Only an existing disabled preference can be migrated.")
+    connection = db()
+    try:
+        with connection:
+            if body.migrate_legacy:
+                # Preserve a deliberate server-side choice, including an explicit re-enable.
+                connection.execute("""
+                    INSERT INTO account_email_preferences (owner_user_id, enabled)
+                    SELECT user_id, 0 FROM users WHERE user_id=? AND email_verified=1
+                    ON CONFLICT(owner_user_id) DO NOTHING
+                """, (owner,))
+            else:
+                connection.execute("""
+                    INSERT INTO account_email_preferences (owner_user_id, enabled)
+                    SELECT user_id, ? FROM users WHERE user_id=? AND email_verified=1
+                    ON CONFLICT(owner_user_id) DO UPDATE SET enabled=excluded.enabled
+                """, (int(body.enabled), owner))
+            return _preference_response(connection, owner)
+    finally:
+        connection.close()
 
 
 @router.post("/signout", status_code=204)

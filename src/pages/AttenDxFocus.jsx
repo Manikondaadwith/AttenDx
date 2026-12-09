@@ -187,7 +187,7 @@ function AssessmentProgress({ startedAt, priorElapsed, completed, taskCompleted,
   </dl>;
 }
 
-export default function AttenDxFocus({ parent, linked=false, onCreate, onActivityChange, onSaved, onDone, onResumeLinked }) {
+export default function AttenDxFocus({ parent, linked=false, onCreate, onActivityChange, onSaved, onDone, onResumeLinked, autoReportEmail=true }) {
   const [phase,setPhase]=useState(parent?.behavioral?.report_available && !linked?"results":"landing");
   const [taskIndex,setTask]=useState(0);
   const [trialIndex,setTrial]=useState(0);
@@ -207,6 +207,7 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
   const [guardian,setGuardian]=useState(false);
   const [assent,setAssent]=useState(false);
   const [authorized,setAuthorized]=useState(false);
+  const [pdfEmailAuthorized,setPdfEmailAuthorized]=useState(false);
   const minor=cognitiveAge.trim()!=="" && Number(cognitiveAge)<18;
   const run=useRef(null);
   const pending=useRef(false);
@@ -338,7 +339,7 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
         throw new Error("Enter the participant’s age at assessment (5–120).");
       }
       if (!linked && age<18 && !(guardian && assent && authorized)) throw new Error("Guardian permission, participant assent and authorized use are required.");
-      const session=linked?parent:await onCreate(age,{guardian,assent,authorized});
+      const session=linked?parent:await onCreate(age,{guardian,assent,authorized,pdfEmailAuthorized:autoReportEmail && pdfEmailAuthorized});
       const checkpoint=await startFocusCheckpoint(session.session_id,RESEARCH_FOCUS_VERSION);
       if(!mounted.current) return;
       if(checkpoint.created && checkpoint.claimed){
@@ -626,13 +627,18 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
         {!linked && !activeDraft && <label className="focus-detail focus-reuse-age">
           Participant age (years)
           <input type="number" min="5" max="120" step="any" inputMode="decimal"
-            value={cognitiveAge} onChange={event=>{setCognitiveAge(event.target.value);setGuardian(false);setAssent(false);setAuthorized(false);}}/>
+            value={cognitiveAge} onChange={event=>{setCognitiveAge(event.target.value);setGuardian(false);setAssent(false);setAuthorized(false);setPdfEmailAuthorized(false);}}/>
         </label>}
         {!linked && !activeDraft && minor && <fieldset className="focus-detail" style={{display:"grid",gap:8,border:"1px solid #cad8cf",borderRadius:10,padding:12}}><legend>Parent or guardian permission</legend>
           <label><input type="checkbox" checked={guardian} onChange={e=>setGuardian(e.target.checked)}/> I am the parent or legal guardian managing this account and give permission for this assessment and storage of the results.</label>
           <label><input type="checkbox" checked={assent} onChange={e=>setAssent(e.target.checked)}/> The child understands the activity, agrees to participate and can stop at any time.</label>
           <label><input type="checkbox" checked={authorized} onChange={e=>setAuthorized(e.target.checked)}/> I confirm that this use is authorized under the applicable research and privacy requirements.</label>
         </fieldset>}
+        {!linked && !activeDraft && autoReportEmail && cognitiveAge.trim()!=="" &&
+          <label className="focus-detail"><input type="checkbox" checked={pdfEmailAuthorized} onChange={event=>setPdfEmailAuthorized(event.target.checked)}/>
+            {minor ? "Request the cognitive PDF at my verified account address. Guardian permission for the assessment is not permission to email the PDF. A secure link is used unless document-delivery authorization is independently verified."
+              : "This is my own assessment. I authorize emailing the cognitive PDF to my verified account address."}
+          </label>}
         <button className="focus-primary" disabled={saving || (!linked && !activeDraft && minor && !(guardian && assent && authorized))} onClick={start}>{saving?"Preparing…":activeDraft?"Continue assessment":"Start assessment"} <ArrowRight size={17}/></button>
         <small>130 research trials · About 3–5 minutes</small>
       </div>
@@ -644,7 +650,7 @@ export default function AttenDxFocus({ parent, linked=false, onCreate, onActivit
         ? "A guardian must manage this assessment. Cross-assessment reuse is restricted for minors."
         : "Starting confirms you are taking the assessment yourself and agree to take part."}</p>
       <details className="focus-detail"><summary>Report privacy and notifications</summary>
-        <p>Reports are saved to your account. If notifications are on in Account Settings, your verified address receives a notification when delivery is available. Reports for minors are available through a secure sign-in link.</p>
+        <p>Reports are saved to your account. If notifications are on in Account Settings, your verified address receives a notification when delivery is available. PDF email requires separate authorization for the exact recipient and records. Without it, email contains a secure report link.</p>
       </details>
     </>}
     {linked && phase!=="results" && <button className="focus-link" onClick={onDone}>Back to analysis</button>}

@@ -40,6 +40,14 @@ _PDF_CACHE_MIGRATIONS = frozenset({
     "ALTER TABLE AMFN_BEHAVIOR_SOURCES ADD COLUMN PRESENTATION_SHA256_V3 TEXT",
 })
 
+# Exact additive migrations only, never arbitrary CREATE or ALTER.
+_REPORT_EMAIL_DDL = frozenset({
+    "CREATE TABLE IF NOT EXISTS REPORT_JOB_PROGRESS ( JOB_ID TEXT PRIMARY KEY REFERENCES REPORT_JOBS(JOB_ID) ON DELETE CASCADE, QUEUED_AT REAL NOT NULL DEFAULT 0, PHASE_STARTED_AT REAL NOT NULL DEFAULT 0, INTERRUPTED_AT REAL NOT NULL DEFAULT 0, DOCUMENT_ATTEMPTS INTEGER NOT NULL DEFAULT 0, DOCUMENT_STATUS TEXT NOT NULL DEFAULT 'UNKNOWN', ATTACHMENT_COUNT INTEGER )",
+    "CREATE TABLE IF NOT EXISTS REPORT_JOB_NOTICES ( JOB_ID TEXT NOT NULL REFERENCES REPORT_JOBS(JOB_ID) ON DELETE CASCADE, KIND TEXT NOT NULL, STATUS TEXT NOT NULL DEFAULT 'PENDING', ATTEMPTS INTEGER NOT NULL DEFAULT 0, NEXT_AT REAL NOT NULL DEFAULT 0, PRIMARY KEY(JOB_ID, KIND) )",
+    'CREATE INDEX IF NOT EXISTS IDX_REPORT_JOB_NOTICES_PENDING ON REPORT_JOB_NOTICES(STATUS, NEXT_AT)',
+    'CREATE TABLE IF NOT EXISTS ACCOUNT_EMAIL_PREFERENCES (OWNER_USER_ID TEXT NOT NULL PRIMARY KEY REFERENCES USERS(USER_ID) ON DELETE CASCADE, ENABLED INTEGER NOT NULL CHECK(ENABLED IN (0,1)))',
+})
+
 class Connection:
     def __init__(self, stream_factory=Stream):
         self.stream = stream_factory()
@@ -77,6 +85,10 @@ class Connection:
         if command in ('COMMIT','ROLLBACK'):
             raise sqlite3.NotSupportedError('use commit or rollback methods')
         write = command in ('INSERT','UPDATE','DELETE','REPLACE') or sql.strip().upper() in _PDF_CACHE_MIGRATIONS
+        if command == 'CREATE':
+            if parameters or ' '.join(sql.upper().split()) not in _REPORT_EMAIL_DDL:
+                raise sqlite3.NotSupportedError('unsupported schema change')
+            write = True
         if not write and command not in ('SELECT','PRAGMA'):
             raise sqlite3.NotSupportedError('unsupported SQL in guarded adapter')
         if command == 'PRAGMA' and sql.strip().upper() not in ('PRAGMA FOREIGN_KEYS=ON','PRAGMA FOREIGN_KEYS','PRAGMA FOREIGN_KEY_CHECK'):

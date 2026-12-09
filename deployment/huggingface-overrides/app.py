@@ -39,7 +39,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.testclient import TestClient
 from main import app as api
-from auth import db
+from auth import db, ensure_email_preference_schema
+from report_lifecycle import ensure_schema as ensure_report_lifecycle_schema
 
 # Check real API behavior locally, before installing the external staging guard.
 # Do not launch a queue against the diagnostic database.
@@ -72,6 +73,15 @@ from model3_intake import runtime_blocker
 def start_cloud_queue():
     scope=probe_factory.set(Connection)
     try:
+        # Production auth returns the remote connection before local schema setup.
+        # Apply only the guarded additive DDL before serving requests or jobs.
+        with closing(db()) as conn, conn:
+            ensure_email_preference_schema(conn)
+            ensure_report_lifecycle_schema(conn)
+    finally:
+        probe_factory.reset(scope)
+    scope=probe_factory.set(Connection)
+    try:
         start_worker()
         print('ATTENDX_REPORT_QUEUE_STARTED', flush=True)
     except Exception as exc:
@@ -88,6 +98,13 @@ def start_operator_mail_diagnostic():
         start_armed_gmail_probe()
     except Exception:
         print('ATTENDX_GMAIL_OPERATOR_PROBE {"status":"STARTUP_FAILED"}', flush=True)
+
+
+@outer.on_event('startup')
+def start_release_email_verification():
+    if os.getenv('ATTENDX_REPORT_EMAIL_RELEASE_PROBE_ARM'):
+        from report_email_release_probe import start_armed_report_email_release_probe
+        start_armed_report_email_release_probe()
 
 
 @outer.on_event('shutdown')

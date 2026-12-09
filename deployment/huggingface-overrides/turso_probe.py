@@ -173,7 +173,9 @@ def normalized(rows):
 def probe(factory, schema, migrations):
     mark('schema_initialization')
     expected=normalized(schema)
-    require(sum(k[0]=='table' for k in expected)==20,'unexpected_local_schema')
+    tables = {name for kind, name, _ in expected if kind == 'table'}
+    additions = {'account_email_preferences', 'report_job_progress', 'report_job_notices'}
+    require(additions.issubset(tables) and len(tables - additions) == 20, 'unexpected_local_schema')
     with factory() as s:
         require(s.execute('SELECT 1')==[(1,)],'connection_check')
         s.execute('PRAGMA foreign_keys=ON')
@@ -225,7 +227,7 @@ def probe(factory, schema, migrations):
         for table,column,value in [('users','email',email),('participants','participant_id',tag),('amfn_behavior_sources','source_id',tag)]:
             require(s.execute(f'SELECT count(*) FROM {table} WHERE {column}=?',(value,))==[(0,)],'rollback_failed')
         require(not s.execute('PRAGMA foreign_key_check'),'foreign_key_integrity_failed')
-    return {'status':'PASS','https_connection':'PASS','schema_tables':20,'explicit_indexes':sum(k[0]=='index' for k in expected),'fresh_connection_schema':'PASS','foreign_keys':'PASS','blob_roundtrip':'PASS','transaction_rollback':'PASS','synthetic_records_retained':False,'live_application_database_enabled':False,'external_writes_enabled':False}
+    return {'status':'PASS','https_connection':'PASS','schema_tables':len(tables),'explicit_indexes':sum(k[0]=='index' for k in expected),'fresh_connection_schema':'PASS','foreign_keys':'PASS','blob_roundtrip':'PASS','transaction_rollback':'PASS','synthetic_records_retained':False,'live_application_database_enabled':False,'external_writes_enabled':False}
 
 def safe_code(value):
     return value if isinstance(value,str) and re.fullmatch(r'SQLITE_[A-Z0-9_]{1,80}',value) else 'OTHER'

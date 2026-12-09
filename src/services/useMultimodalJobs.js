@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { reportDeliveryInProgress } from "./reportDeliveryState.js";
 import { getAnalysisJob } from "./participantRepository.js";
 
 const needsPolling = job => ["queued","running"].includes(job.status)
-  || job.status === "completed" && ["pending","sending"].includes(job.email_status);
+  || job.status === "completed" && reportDeliveryInProgress(job);
 
 export function useMultimodalJobs(sessionKey, sessions, onReport, visibleSession) {
   const [jobs, setJobs] = useState({});

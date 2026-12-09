@@ -161,3 +161,8 @@
   .attendx-workspace:not(.ad-focus-mode) > .attendx-nav {grid-column:1;grid-row:1;min-width:0;}
   .attendx-workspace:not(.ad-focus-mode) > .attendx-workspace-main {grid-column:2;grid-row:1;width:100%;min-width:0;}
 }
+
+.report-delivery-note {display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;width:fit-content;max-width:100%;margin:12px 0;color:var(--ad-secondary);font-size:.83rem;}
+.report-delivery-note span {display:inline-flex;align-items:center;gap:5px;}
+.report-delivery-note svg {flex:none;}
+.amfn-page .report-delivery-note {margin-inline:auto;}

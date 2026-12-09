@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 import { prefetchAnalysisReport } from "../services/participantRepository.js";
 import { useReportDownload } from "../services/useReportDownload.js";
 import { retryCognitiveEmail } from "../services/participantRepository.js";
-import Analysis, { emailStatusLabel } from "./Analysis.jsx";
+import Analysis from "./Analysis.jsx";
+import { reportDocumentLabel, reportEmailLabel } from "../services/reportDeliveryState.js";
 
 export default function Reports({ reports = [], cognitiveSessions = [], onOpenReport, onOpenCognitive, onCognitiveEmailRetried, onSessionExpired }) {
   const [query, setQuery] = useState("");
@@ -49,8 +50,8 @@ export default function Reports({ reports = [], cognitiveSessions = [], onOpenRe
           const id = item.report_id || item.id;
           return <tr role="row" key={id}><td role="cell" className="analysis-history-id"><strong>{item.assessment_id}</strong></td>
             <td role="cell" className="analysis-history-date">{new Date(item.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</td>
-            <td role="cell" className="analysis-history-email">{emailStatusLabel(item.email_status) || "—"}</td>
-            <td role="cell" className="analysis-history-documents"><div className="analysis-history-actions">
+            <td role="cell" className="analysis-history-email">{reportEmailLabel(item) || "—"}</td>
+            <td role="cell" className="analysis-history-documents">{reportDocumentLabel(item) && <small>{reportDocumentLabel(item)}</small>}<div className="analysis-history-actions">
               <button type="button" className="text-button" onPointerEnter={() => prefetchAnalysisReport(id)}
                 onFocus={() => prefetchAnalysisReport(id)} onClick={() => openReport(item)}>View report</button>
               {item.pdf_available !== false ? documentButton("multimodal", id, "Multimodal PDF", null, item.combined_pdf_status) : <small>Multimodal PDF unavailable</small>}
@@ -63,7 +64,7 @@ export default function Reports({ reports = [], cognitiveSessions = [], onOpenRe
     {!!cognitiveSessions.length && <section className="ad-history-cognitive">
       <h3>Cognitive assessments</h3>
       <ul>{cognitiveSessions.map(item=><li key={item.session_id}>
-        <div><strong>{item.session_id}</strong><p>{item.behavioral.completed_at ? new Date(item.behavioral.completed_at).toLocaleDateString() : "Completion date unavailable"} · Descriptive results{item.analysis_job?.kind==="cognitive_mail" ? ` · ${emailStatusLabel(item.analysis_job.email_status)||"Email pending"}` : ""}</p></div>
+        <div><strong>{item.session_id}</strong><p>{item.behavioral.completed_at ? new Date(item.behavioral.completed_at).toLocaleDateString() : "Completion date unavailable"} · Descriptive results{item.analysis_job?.kind==="cognitive_mail" && reportEmailLabel(item.analysis_job,"cognitive") ? ` · ${reportEmailLabel(item.analysis_job,"cognitive")}` : ""}{item.analysis_job?.kind==="cognitive_mail" && reportDocumentLabel(item.analysis_job) ? ` · ${reportDocumentLabel(item.analysis_job)}` : ""}</p></div>
         {item.analysis_job?.kind === "cognitive_mail" && item.analysis_job.email_status === "failed" &&
           <button className="text-button" disabled={Boolean(retryingEmail)} onClick={()=>retryEmail(item.session_id)}>Retry email</button>}
         <button className="text-button" onClick={()=>onOpenCognitive?.(item.session_id, item.behavioral.attempt_id)}>View report</button>

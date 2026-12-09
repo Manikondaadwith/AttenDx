@@ -1,4 +1,5 @@
 """Password-confirmed, owner-scoped removal of active application data."""
+import time
 from pathlib import Path
 from contextlib import nullcontext
 import hmac
@@ -41,7 +42,11 @@ def delete_account(body: DeleteRequest, authorization: str | None = Header(defau
             salt = bytes.fromhex(row['password_hash'].split(':', 1)[0])
             if not hmac.compare_digest(password_hash(body.password, salt), row['password_hash']):
                 raise HTTPException(403, 'Password is incorrect.')
-            if conn.execute("SELECT 1 FROM report_jobs WHERE owner_user_id=? AND (status IN ('queued','running') OR email_status='sending')", (owner,)).fetchone():
+            if conn.execute("""SELECT 1 FROM report_jobs AS j WHERE j.owner_user_id=?
+                    AND (j.status IN ('queued','running') OR j.email_status='sending'
+                         OR EXISTS (SELECT 1 FROM report_job_notices n WHERE n.job_id=j.job_id
+                                    AND n.status='sending' AND n.next_at>?))""",
+                            (owner, time.time())).fetchone():
                 raise HTTPException(409, 'An analysis or email delivery is in progress. Try deleting the account after it finishes.')
             owned_jobs = [j for j in uploads.JOBS.values() if j['owner']==owner] if uploads is not None else []
             if any(j['state']=='checking' for j in owned_jobs):

@@ -42,6 +42,11 @@ export const listClassificationReports = () => sharedRead("/api/reports");
 export const requestSessionReport = (sessionId) => request(`/api/preview-sessions/${encodeURIComponent(sessionId)}`, { method: "POST" });
 export const getAnalysisJob = (jobId) => sharedRead(`/api/analysis-jobs/${encodeURIComponent(jobId)}`);
 export const getOnboarding = () => sharedRead("/api/onboarding");
+const assessmentEmailPreference = "/api/auth/assessment-email-preference";
+export const getAssessmentEmailPreference = signal => request(assessmentEmailPreference, {signal});
+export const setAssessmentEmailPreference = (enabled, migrateLegacy = false, signal) => request(assessmentEmailPreference, {
+  method:"PUT", signal, body:JSON.stringify(migrateLegacy ? {enabled, migrate_legacy:true} : {enabled}),
+});
 const reportCache = new Map();
 const reportKey = id => JSON.stringify([localStorage.getItem("attendx-auth-token"),id]);
 export function cachedAnalysisReport(id) {
@@ -74,7 +79,7 @@ export const getRecordingPreview = (sessionId, assetId, signal) => request(
 
 
 export const createWorkspaceAnalysis = (analysisType, cognitiveAcknowledged = false, cognitiveAge = null, autoReportEmail = true, minorPermission = null) => request("/api/workspace-analyses", {
-  method: "POST", body: JSON.stringify({analysis_type: analysisType, cognitive_acknowledged: cognitiveAcknowledged, cognitive_age: cognitiveAge, guardian_acknowledged: minorPermission?.guardian === true, child_assent: minorPermission?.assent === true, authorized_use: minorPermission?.authorized === true, auto_report_email: analysisType === "cognitive" && cognitiveAcknowledged && autoReportEmail}),
+  method: "POST", body: JSON.stringify({analysis_type: analysisType, cognitive_acknowledged: cognitiveAcknowledged, cognitive_age: cognitiveAge, guardian_acknowledged: minorPermission?.guardian === true, child_assent: minorPermission?.assent === true, authorized_use: minorPermission?.authorized === true, ...(analysisType === "cognitive" && cognitiveAcknowledged && autoReportEmail && minorPermission?.pdfEmailAuthorized === true ? {pdf_email_authorized:true} : {}), auto_report_email: analysisType === "cognitive" && cognitiveAcknowledged && autoReportEmail}),
 });
 
 export const getCognitivePdf = (id, attemptId) => getLinkedReportPdf("cognitive", id, undefined, attemptId);

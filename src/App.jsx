@@ -5,8 +5,9 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { ArrowUpRight, Layers, X } from "lucide-react";
 import AccountSettings from "./components/AccountSettings.jsx";
 import Login from "./pages/Login.jsx";
+import { analysisStatusLabel, reportDeliveryInProgress } from "./services/reportDeliveryState.js";
 import { reportHref } from "./pages/multimodalState.js";
-import { reportLinkKey, reportLinkTarget } from "./services/reportLinks.js";
+import { analysisJobLinkTarget, preserveAssessmentOnSignIn, reportLinkKey, reportLinkTarget } from "./services/reportLinks.js";
 import { useMultimodalJobs } from "./services/useMultimodalJobs.js";
 import Overview, { StartButton, WorkspaceLoading, cognitiveHistory } from "./pages/Overview.jsx";
 import { WorkspaceSidebar, WorkspaceTopbar } from "./components/WorkspaceNavigation.jsx";
@@ -15,7 +16,7 @@ import WorkspaceSetup from "./components/WorkspaceSetup.jsx";
 import Help from "./pages/Help.jsx";
 import WorkspaceTour from "./components/WorkspaceTour.jsx";
 import { pendingTour, rememberTour } from "./components/workspaceTour.js";
-import { createWorkspaceAnalysis, getAnalysisJob, getAssessmentSession, getOnboarding, listClassificationReports, loadResearchWorkspace, recordConsent, clearReportCache, prefetchMultimodal, prefetchAnalysisReport, getMultimodal, invalidateMultimodal } from "./services/participantRepository.js";
+import { createWorkspaceAnalysis, getAssessmentEmailPreference, setAssessmentEmailPreference, getAnalysisJob, getAssessmentSession, getOnboarding, listClassificationReports, loadResearchWorkspace, recordConsent, clearReportCache, prefetchMultimodal, prefetchAnalysisReport, getMultimodal, invalidateMultimodal } from "./services/participantRepository.js";
 import "./pages/workspace.css";
 
 const loadMultimodal = () => import("./pages/Multimodal.jsx");
@@ -57,7 +58,8 @@ function targetFromUrl() {
   if (params.has("research-brief")) return {page:"Research Brief", id:null};
   const report = reportLinkTarget(params);
   if (report) return report;
-  if (params.get("analysis-job")) return {page:"Analysis progress", id:params.get("analysis-job")};
+  const job = analysisJobLinkTarget(params);
+  if (job) return job;
   const route = params.get("workspace");
   return {page:Object.hasOwn(routes,route) ? routes[route] : "Overview", id:params.get("analysis")};
 }
@@ -74,9 +76,46 @@ function SignedIn({account, onSignOut, onSessionExpired}) {
   useEffect(()=>()=>clearReportCache(),[]);
   const reportEmailKey=`attendx-auto-report-email:${account.userId}`;
   // Report explanations remain on-device; never send private report context to Groq.
-  const [autoReportEmail,setAutoReportEmail]=useState(()=>localStorage.getItem(reportEmailKey)!=="off");
-  function changeAutoReportEmail(enabled) {
-    localStorage.setItem(reportEmailKey,enabled?"on":"off");setAutoReportEmail(enabled);
+  const [autoReportEmail,setAutoReportEmail] = useState(() => localStorage.getItem(reportEmailKey) !== "off");
+  const [emailPreferenceBusy,setEmailPreferenceBusy] = useState(true);
+  const [emailPreferenceError,setEmailPreferenceError] = useState("");
+  const preferenceWrite = useRef(false);
+  useEffect(()=>{
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const localOff = localStorage.getItem(reportEmailKey) === "off";
+        const result = localOff ? await setAssessmentEmailPreference(false,true,controller.signal)
+          : await getAssessmentEmailPreference(controller.signal);
+        if (controller.signal.aborted) return;
+        if (typeof result.enabled !== "boolean") throw new Error("Preference response unavailable.");
+        if (localOff) localStorage.removeItem(reportEmailKey);
+        setAutoReportEmail(result.enabled);
+      } catch {
+        if (!controller.signal.aborted) setEmailPreferenceError("Could not verify your account email preference. Existing email restrictions remain in effect.");
+      } finally { if (!controller.signal.aborted) setEmailPreferenceBusy(false); }
+    };
+    void load();
+    return () => controller.abort();
+  },[reportEmailKey]);
+  async function changeAutoReportEmail(enabled) {
+    if (preferenceWrite.current || emailPreferenceBusy) return;
+    preferenceWrite.current = true;
+    setEmailPreferenceBusy(true);setEmailPreferenceError("");
+    // Fail safe if a browser becomes disconnected during an opt-out.
+    if (!enabled) {
+      localStorage.setItem(reportEmailKey,"off");
+      setAutoReportEmail(false);
+    }
+    try {
+      const result = await setAssessmentEmailPreference(enabled);
+      if (typeof result.enabled !== "boolean") throw new Error("Preference response unavailable.");
+      localStorage.removeItem(reportEmailKey);
+      setAutoReportEmail(result.enabled);
+    } catch {
+      setEmailPreferenceError(enabled ? "Could not turn on report emails. Try again."
+        : "Could not save this setting across devices. New assessments started here will keep report emails off.");
+    } finally { preferenceWrite.current=false;setEmailPreferenceBusy(false); }
   }
   const sessionRefreshes=useRef(new Map());
   const {page,id,kind,attemptId} = target;
@@ -181,8 +220,8 @@ function SignedIn({account, onSignOut, onSessionExpired}) {
     if(page!=="Analysis History" || !workspace) return;
     if (Date.now() - (reportsFetchedAt.current ?? 0) >= 20_000) refreshReports();
   },[page,!!workspace,refreshReports]);
-  const pendingCognitiveMail=workspace?.sessions.filter(s=>s.analysis_job?.kind==="cognitive_mail"&&["pending","sending"].includes(s.analysis_job.email_status)).map(s=>s.session_id).join(",")||"";
-  const historyHasPendingMail = workspace?.reports.some(report => ["pending", "sending"].includes(report.email_status));
+  const pendingCognitiveMail=workspace?.sessions.filter(s=>s.analysis_job?.kind==="cognitive_mail"&&reportDeliveryInProgress(s.analysis_job)).map(s=>s.session_id).join(",")||"";
+  const historyHasPendingMail = workspace?.reports.some(reportDeliveryInProgress);
   useEffect(()=>{
     if(page!=="Analysis History" || !pendingCognitiveMail) return;
     const poll=()=>{if(!document.hidden) pendingCognitiveMail.split(",").forEach(sessionId=>void refreshSession(sessionId));};
@@ -217,7 +256,7 @@ function SignedIn({account, onSignOut, onSessionExpired}) {
           return;
         }
         if(state.status==="failed") return;
-      }catch(reason){if(!current)return;setPollError(reason.message);}
+      }catch(reason){if(!current)return;if(reason.status===401){onSessionExpired?.();return;}setPollError(reason.message);}
       timer=setTimeout(poll,1800);
     }
     poll();return ()=>{current=false;clearTimeout(timer);};
@@ -326,13 +365,13 @@ function SignedIn({account, onSignOut, onSessionExpired}) {
     ["eeg","mri"].every(modality=>active.assets.some(asset=>asset.modality===modality &&
       asset.upload_status==="uploaded" && asset.validation_status==="passed"));
   const pages={
-    "Account settings":<AccountSettings user={user} autoReportEmail={autoReportEmail} onAutoReportEmail={changeAutoReportEmail} onUpdated={setEntry} onDeleted={onSignOut} onClose={()=>navigate("Overview")}/>,
+    "Account settings":<AccountSettings user={user} autoReportEmail={autoReportEmail} onAutoReportEmail={changeAutoReportEmail} emailPreferenceBusy={emailPreferenceBusy} emailPreferenceError={emailPreferenceError} onUpdated={setEntry} onDeleted={onSignOut} onClose={()=>navigate("Overview")}/>,
     Overview:<Overview name={user.name} sessions={workspace.sessions} reports={workspace.reports} start={start} busy={busy} onHistory={()=>navigate("Analysis History")} openReport={openReport} openCognitive={openCognitive} onReportIntent={prefetchAnalysisReport}/>,
     "Multimodal analysis":<Multimodal key={id || "new"} id={id} autoStartRequest={autoAnalysisRequest?.id===id ? autoAnalysisRequest : null} onAutoStartHandled={()=>setAutoAnalysisRequest(null)} job={multimodalJobs.jobs[id]} jobError={multimodalJobs.errors[id]}
       onCreate={()=>createAnalysis("multimodal")} initialCollection={initialCollection} onActivate={(sessionId,collection)=>{navigate("Multimodal analysis",sessionId,true);setInitialCollection(collection);}}
       autoReportEmail={autoReportEmail} onRecordingSaved={mergeRecording} onLiveStage={updateLiveStage} onSessionChanged={refreshSession} onTasks={sessionId=>navigate("Multimodal tasks",sessionId)}
       onHistory={()=>navigate("Analysis History")} onStartNew={()=>start("multimodal")} onOpenReport={openReport} onJob={multimodalJobs.watch}/>,
-    "Cognitive assessment":<AttenDxFocus onCreate={(age,permission)=>createAnalysis("cognitive",true,age,permission)}
+    "Cognitive assessment":<AttenDxFocus autoReportEmail={autoReportEmail} onCreate={(age,permission)=>createAnalysis("cognitive",true,age,permission)}
       onActivityChange={setTaskActive} onSaved={refreshSession}
       onResumeLinked={sessionId=>navigate("Multimodal tasks",sessionId)}/>,
     Consent:!active || active.analysis_type==="multimodal" ? missing : active.consent_status!=="pending" ? <section className="ad-work-entry"><h2>{hasConsent?"Consent recorded":"Participation declined"}</h2>
@@ -346,7 +385,7 @@ function SignedIn({account, onSignOut, onSessionExpired}) {
       onView={()=>navigate(kind==="multimodal"?"Analysis":"Cognitive report",id,false,attemptId)} onBack={()=>navigate("Analysis History")}/>,
     "Report link unavailable":<section className="ad-work-entry"><h2>Report link unavailable</h2><p>Open the report from Analysis History.</p><StartButton onClick={()=>navigate("Analysis History")}>Analysis History</StartButton></section>,
     Analysis:<Analysis key={id} reportId={id} onReportLoaded={setLoadedReport} onSessionExpired={onSessionExpired} onOpenSession={()=>navigate("Overview")} onBack={()=>navigate("Analysis History")}/>,
-    "Analysis progress":<div className="flow-dashboard"><section className="flow-panel flow-process"><Layers size={30}/><h2>{job?.status==="failed"?"Report needs attention":"Preparing your report"}</h2><p role="status">{pollError || job?.error || "You can close this page. Your report will appear in Analysis History when it is ready."}</p><button className="secondary-button" onClick={()=>navigate("Overview")}>Return to Overview</button></section></div>
+    "Analysis progress":<div className="flow-dashboard"><section className="flow-panel flow-process"><Layers size={30}/><h2>{analysisStatusLabel(job)||"Preparing your report"}</h2><p role="status">{pollError || job?.error || "You can close this page. Your report will appear in Analysis History when it is ready."}</p><button className="secondary-button" onClick={()=>navigate("Overview")}>Return to Overview</button></section></div>
   };
   const reportDestination = ["Cognitive report", "Report PDF", "Report link unavailable"].includes(page);
   const navPage=reportDestination ? "Analysis History" : page==="Multimodal tasks" || (page==="Consent" && active?.analysis_type==="multimodal")
@@ -434,7 +473,7 @@ export default function App() {
     clearSignupDraft();
     clearAmoebaWindow();
     localStorage.removeItem("attendx-auth-token");setAuthError("");setUser(null);setBrief(false);
-    if (!preserveReport || !reportLinkTarget(window.location.search)?.kind) window.history.replaceState({},"",window.location.pathname);
+    if (!preserveReport || !preserveAssessmentOnSignIn(window.location.search)) window.history.replaceState({},"",window.location.pathname);
   }
   useEffect(() => {
     if (!user?.token) return;

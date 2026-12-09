@@ -23,6 +23,20 @@ export function reportLinkTarget(search) {
   };
 }
 
+export function analysisJobLinkTarget(search) {
+  const params = new URLSearchParams(search);
+  if (!params.has("analysis-job")) return null;
+  const ids = params.getAll("analysis-job");
+  if (ids.length !== 1 || !validId.test(ids[0])) return {page:"Report link unavailable", id:null};
+  return {page:"Analysis progress",id:ids[0]};
+}
+
+export function preserveAssessmentOnSignIn(search) {
+  // This only recognizes internal IDs. It never treats a query parameter as a redirect URL.
+  const report = reportLinkTarget(search);
+  return report ? Boolean(report.id) : Boolean(analysisJobLinkTarget(search)?.id);
+}
+
 export function reportLinkKey(kind) {
   return Object.hasOwn(parameters, kind) ? parameters[kind] : null;
 }

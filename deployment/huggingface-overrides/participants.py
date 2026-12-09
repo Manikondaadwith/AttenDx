@@ -38,6 +38,7 @@ class AnalysisCreate(BaseModel):
     analysis_type: str = Field(pattern="^(multimodal|cognitive)$")
     cognitive_acknowledged: bool = False
     auto_report_email: bool = True
+    pdf_email_authorized: bool = False
     cognitive_age: float | None = Field(default=None, ge=5, le=120, allow_inf_nan=False)
     guardian_acknowledged: bool = False
     child_assent: bool = False
@@ -189,6 +190,9 @@ def create_workspace_analysis(request: AnalysisCreate, authorization: str | None
                                   "cognitive_age":request.cognitive_age, "auto_report_email":request.auto_report_email}
                 elif request.cognitive_age is not None:
                     permission.update(consent_version="attendx-focus-self-v2", cognitive_age=request.cognitive_age)
+                from mail_delivery import record_pdf_email_authorization
+                record_pdf_email_authorization(conn, permission, owner=owner, session_id=analysis_id,
+                    requested=request.pdf_email_authorized, first_party=request.cognitive_age is not None and not minor)
                 conn.execute("""UPDATE assessment_sessions SET consent_status='acknowledged',
                     consent_recorded_at=?,consent_data_json=? WHERE session_id=? AND owner_user_id=?""",
                     (now.isoformat(), json.dumps(permission), analysis_id, owner))
@@ -250,17 +254,18 @@ def session_summaries(conn, owner):
         """, (owner,)).fetchall()}
 
     jobs_by_session = {}
-    for job in conn.execute("""SELECT j.*, EXISTS (
+    for job in conn.execute("""SELECT j.*, p.document_status, p.attachment_count AS email_attachment_count,
+        p.queued_at, p.phase_started_at, p.interrupted_at, EXISTS (
         SELECT 1 FROM classification_reports r
         JOIN analysis_runs a ON a.run_id=r.run_id AND a.status='completed'
         WHERE r.report_id=j.report_id AND r.owner_user_id=j.owner_user_id
             AND r.session_id=j.session_id AND r.model_version<>?
     ) AS saved_report_available
     FROM (
-        SELECT job_id,session_id,owner_user_id,kind,phase,status,report_id,email_status,email_delivery,error,
+        SELECT job_id,session_id,owner_user_id,kind,phase,status,report_id,email_status,email_delivery,error,lease_until,created_at,
             ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY created_at DESC,rowid ASC) AS position
         FROM report_jobs WHERE owner_user_id=?
-    ) j WHERE j.position=1""", (VERSION, owner)).fetchall():
+    ) j LEFT JOIN report_job_progress p ON p.job_id=j.job_id WHERE j.position=1""", (VERSION, owner)).fetchall():
         jobs_by_session[job["session_id"]] = public_job(job, report_available=bool(job["saved_report_available"]))
 
     return [serialize_session(session, assets_by_session.get(session["session_id"], ()),
@@ -372,14 +377,18 @@ def list_classification_reports(authorization: str | None = Header(default=None)
     conn = db()
     try:
         cached = combined_pdf_projection(conn)
-        rows = conn.execute(f"""SELECT r.report_id,r.run_id,r.participant_id,r.session_id,r.model_version,r.created_at,j.email_status,
+        rows = conn.execute(f"""SELECT r.report_id,r.run_id,r.participant_id,r.session_id,r.model_version,r.created_at,j.email_status,j.email_delivery,
+              p.document_status,p.attachment_count AS email_attachment_count,
               {cached} AS combined_pdf_cached
             FROM classification_reports r
-            LEFT JOIN report_jobs j ON j.report_id=r.report_id
+            LEFT JOIN report_jobs j ON j.report_id=r.report_id AND j.owner_user_id=r.owner_user_id
+            LEFT JOIN report_job_progress p ON p.job_id=j.job_id
             JOIN analysis_runs a ON a.run_id=r.run_id AND a.status='completed'
             WHERE r.owner_user_id=? ORDER BY r.created_at DESC""", (user["user_id"],)).fetchall()
         states = cognitive_document_states(conn, user["user_id"])
         return [{"id": row["report_id"], "report_id": row["report_id"], "run_id": row["run_id"], "participant_id": row["participant_id"], "assessment_id": row["session_id"], "model_version": row["model_version"], "created_at": row["created_at"], "status": "completed", "analysis_report": True, "pdf_available": True, "email_status": row["email_status"],
+                 "email_delivery": row["email_delivery"], "document_status": row["document_status"],
+                 "email_attachment_count": row["email_attachment_count"],
                  "combined_pdf_status": "ready" if row["combined_pdf_cached"] else "preparable",
                  **cognitive_pdf_fields(states.get(row["report_id"], "unavailable"))} for row in rows]
     finally:
@@ -489,15 +498,21 @@ def get_classification_report(report_id: str, authorization: str | None = Header
     conn = db()
     try:
         cached = combined_pdf_projection(conn)
-        row = conn.execute(f"""SELECT r.report_id,r.run_id,r.owner_user_id,r.participant_id,r.session_id,r.model_version,r.created_at,r.report_json,j.job_id,j.email_status,
+        row = conn.execute(f"""SELECT r.report_id,r.run_id,r.owner_user_id,r.participant_id,r.session_id,r.model_version,r.created_at,r.report_json,j.job_id,j.email_status,j.email_delivery,
+                p.document_status,p.attachment_count AS email_attachment_count,
                 {cached} AS combined_pdf_cached
-            FROM classification_reports r LEFT JOIN report_jobs j ON j.report_id=r.report_id JOIN analysis_runs a ON a.run_id=r.run_id
+            FROM classification_reports r
+            LEFT JOIN report_jobs j ON j.report_id=r.report_id AND j.owner_user_id=r.owner_user_id
+            LEFT JOIN report_job_progress p ON p.job_id=j.job_id
+            JOIN analysis_runs a ON a.run_id=r.run_id
             WHERE r.report_id=? AND r.owner_user_id=? AND a.status='completed'""", (report_id, user["user_id"])).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Analysis report was not found.")
         report = enrich_original_nih_display(conn, row, report_id, json.loads(row["report_json"]))
         report.pop("_visuals", None)
         return {"id": row["report_id"], "report_id": row["report_id"], "run_id": row["run_id"], "participant_id": row["participant_id"], "assessment_id": row["session_id"], "model_version": row["model_version"], "created_at": row["created_at"], "status": "completed", "analysis_report": True, "report": report, "job_id": row["job_id"], "email_status": row["email_status"],
+                 "email_delivery": row["email_delivery"], "document_status": row["document_status"],
+                 "email_attachment_count": row["email_attachment_count"],
                 "combined_pdf_status": "ready" if row["combined_pdf_cached"] else "preparable",
                 **cognitive_pdf_fields(cognitive_document_states(conn, user["user_id"], report_id).get(report_id, "unavailable"))}
     finally:

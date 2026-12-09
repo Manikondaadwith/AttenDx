@@ -210,3 +210,15 @@ change original evidence or scientific records.
   three usable intervals and at least 42 seconds of clean data. The frozen
   transform imputes missing spectral features and passes missingness indicators
   to the EEG model. A partial vector alone is not an acceptance failure.
+
+## Authorized report delivery and persisted job notifications
+
+This source revision separates scientific completion, canonical document preparation and Gmail delivery. The release keeps the prior scientific/model files and thresholds unchanged. An account setting defaults on, honors legacy browser opt-outs when the browser reconnects, and is checked again before a queued assessment notification is sent. Intake binds attachment requests to the verified account and the document source; external authorization remains required when authority or dataset delivery rights cannot be established in routine intake.
+
+Deployment order: verify the private Space parent and guarded source manifest; apply the additive Turso schema before starting either worker; verify the gateway and both workers; then promote the paired frontend. Roll back the frontend to the previous production deployment and restore the previous Space source if activation fails. The additive delivery tables need not be dropped on rollback. Do not resend historical reports.
+
+The optional one-shot release probe is explicitly armed only for the designated verified sender inbox. It uses the production worker code and Gmail transport with labeled synthetic documents in isolated disposable SQLite, and an exclusive persistent marker per report kind. Inbox proof requires attached filenames, MIME types and hashes, not just provider acceptance. No probe row is stored in production Turso, so probe success is not proof of live report ownership or production Turso persistence. Those checks require separate evidence. Do not delete the markers to retry an ambiguous send.
+
+Suggested diagram wording (diagram unchanged): **Independent Email Worker: queues authorized PDF or secure-link delivery, and sends completion, delay and failure notices with safe retries.** Label the return arrow **Optional email notifications**.
+
+Candidate verification: 116 Python tests passed, one optional case skipped, and 17 subtests passed. Thirteen focused hosted-layout tests passed. Node passed 79 tests, the production build passed, and an isolated mobile Chromium run verified status transitions, sign-in return, and account preference migration. The production inbox and deployment checks must be recorded separately once observed.

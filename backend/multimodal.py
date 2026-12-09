@@ -9,10 +9,10 @@ from typing import Literal
 from fastapi import APIRouter, Header, HTTPException, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from auth import db
+from auth import account_email_enabled, db
 from participants import current_user, session_summary
-from mail_delivery import email_preference_enabled
-from report_jobs import complete_tasks, multimodal_attachment_eligible, public_app_url
+from mail_delivery import attachments_allowed, email_preference_enabled, record_pdf_email_authorization
+from report_jobs import complete_tasks, public_app_url
 from model3_intake import COGNITION_BLOCKER, recording_assets, scientific_inputs, select_source
 from cognitive_reuse import PREFIX, decode_pdf, grant_browser_source, stored_browser_pdf, verify_browser_pdf, legacy_candidates, attest_legacy, CONFIRM_PREFIX
 from compatible_pdf import attach_signed_pdf
@@ -31,6 +31,7 @@ class Details(BaseModel):
     use: Literal["new", "existing", "unspecified"]
     adult_permission: bool = False
     auto_report_email: bool = True
+    pdf_email_authorized: bool | None = None
     guardian_permission: bool = False
     assent: bool = False
     authorized_use: bool = False
@@ -132,10 +133,16 @@ def collection(conn, session, owner):
     model_job = job if job and job["kind"] == "multimodal" else None
     from focus_checkpoints import checkpoint_exists
     blockers, sources, selected, _ = scientific_inputs(conn, session)
+    try:
+        consent = json.loads(session["consent_data_json"] or "{}")
+    except (TypeError, ValueError):
+        consent = {}
+    previous_authorization = bool(isinstance(consent, dict) and consent.get("pdf_email_authorization"))
     return {
         "session_id": session_id,
         "status": session["status"],
-        "details": ({key: row[key] for key in ("subject", "age", "sex_male", "use")} if row else None),
+        "details": ({**{key: row[key] for key in ("subject", "age", "sex_male", "use")},
+                     "pdf_email_authorized": previous_authorization} if row else None),
         "legacy": not row and bool(saved["assets"] or behavior or job),
         "assets": [{key: asset[key] for key in ("asset_id", "modality", "original_filename")}
                    for asset in saved["assets"] if asset["upload_status"] == "uploaded" and asset["validation_status"] == "passed"],
@@ -148,10 +155,7 @@ def collection(conn, session, owner):
             conn, session, row, recording_assets(conn, session))),
         "history_reason": HISTORY_BLOCKER,
         "email_delivery": row["email_delivery"] if row else "disabled",
-        "email_attachment_available": bool(row and row["email_delivery"] != "disabled"
-            and session["consent_status"] == "acknowledged"
-            and multimodal_attachment_eligible(row["subject"], row["age"],
-                opted_in=email_preference_enabled(session["consent_data_json"]))),
+        "email_attachment_available": bool(row and previous_authorization and attachments_allowed()),
         "email_available": bool(public_app_url()),
         "verified_email": conn.execute("SELECT email FROM users WHERE user_id=? AND email_verified=1", (owner,)).fetchone()["email"],
         "can_begin": not blockers and session["status"] not in ("cancelled", "completed"),
@@ -179,19 +183,35 @@ def save_details(session_id: str, body: Details, authorization: str | None = Hea
         ).fetchone():
             raise HTTPException(409, "Details are locked after measurements are added. Start a new analysis to change the assessed individual or details.")
         marked_at = datetime.now(timezone.utc).isoformat()
+        previous = intake(conn, session_id)
         permission = {"consent_version": CONSENT_VERSION, "scope": "permission_attestation",
-                      "age_group": "minor" if body.age < 18 else "adult", **body.model_dump(exclude={"age", "sex_male"})}
-        # Authorized assessments can receive an account-protected report link.
+                      "age_group": "minor" if body.age < 18 else "adult",
+                      **body.model_dump(exclude={"age", "sex_male", "pdf_email_authorized"})}
+        try:
+            prior_consent = json.loads(session["consent_data_json"] or "{}")
+        except (TypeError, ValueError):
+            prior_consent = {}
+        same_intake = bool(previous and all(previous[key] == getattr(body,key) for key in ("subject","age","sex_male","use")))
+        previous_request = prior_consent.get("pdf_email_authorization") if isinstance(prior_consent, dict) else None
+        requested = body.pdf_email_authorized
+        if requested is None:
+            # Preserve exact recipient binding; omission never grants a new recipient.
+            if same_intake and isinstance(previous_request, dict) and email_preference_enabled(permission):
+                permission["pdf_email_authorization"] = previous_request
+        else:
+            record_pdf_email_authorization(conn, permission, owner=owner, session_id=session_id, requested=requested,
+                first_party=body.subject == "self" and body.age >= 18 and body.adult_permission and body.use == "new")
         mode = "disabled"
-        if body.auto_report_email and public_app_url():
-            mode = "pdf_attachment" if multimodal_attachment_eligible(body.subject, body.age) else "secure_link"
+        if body.auto_report_email and account_email_enabled(conn,owner) and public_app_url():
+            mode = "pdf_attachment" if permission.get("pdf_email_authorization") and attachments_allowed() else "secure_link"
         conn.execute("""INSERT INTO multimodal_intake(session_id,subject,age,sex_male,use,email_delivery)
             VALUES (?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET subject=excluded.subject,age=excluded.age,
             sex_male=excluded.sex_male,use=excluded.use,
-            email_delivery=CASE WHEN excluded.email_delivery='disabled' THEN 'disabled'
-                WHEN multimodal_intake.email_delivery='pdf_attachment' AND excluded.email_delivery='secure_link'
-                THEN 'secure_link' ELSE multimodal_intake.email_delivery END,revision=revision+1""",
-            (session_id, body.subject, body.age, body.sex_male, body.use, mode))
+            email_delivery=CASE WHEN multimodal_intake.email_delivery='disabled' THEN 'disabled'
+                WHEN multimodal_intake.email_delivery='secure_link' AND excluded.email_delivery='pdf_attachment'
+                    AND ?=0 THEN 'secure_link'
+                ELSE excluded.email_delivery END,revision=revision+1""",
+            (session_id, body.subject, body.age, body.sex_male, body.use, mode, int(requested is True)))
         conn.execute("""UPDATE assessment_sessions SET consent_status='acknowledged',consent_recorded_at=?,
             consent_data_json=?,updated_at=? WHERE session_id=?""", (marked_at, json.dumps(permission), int(time.time()), session_id))
         return collection(conn, owned_session(conn, session_id, owner), owner)
@@ -207,11 +227,15 @@ def save_delivery(session_id: str, body: Delivery, authorization: str | None = H
         if body.mode != "disabled":
             if not public_app_url():
                 raise HTTPException(409, "Secure report links are unavailable in this installation.")
-            if session["consent_status"] != "acknowledged" or not email_preference_enabled(session["consent_data_json"]):
+            if (session["consent_status"] != "acknowledged" or not email_preference_enabled(session["consent_data_json"])
+                    or not account_email_enabled(conn,owner)):
                 raise HTTPException(409, "Report email is not enabled for this assessment.")
         if body.mode == "pdf_attachment":
-            details = intake(conn, session_id)
-            if not details or not multimodal_attachment_eligible(details["subject"], details["age"]):
+            try:
+                permission = json.loads(session["consent_data_json"] or "{}")
+            except (TypeError, ValueError):
+                permission = {}
+            if not isinstance(permission, dict) or not permission.get("pdf_email_authorization") or not attachments_allowed():
                 raise HTTPException(409, "Use a secure report link for this assessment.")
         if not conn.execute("UPDATE multimodal_intake SET email_delivery=? WHERE session_id=?", (body.mode, session_id)).rowcount:
             raise HTTPException(409, "Save the analysis details first.")
@@ -253,7 +277,9 @@ def retry_email(session_id: str, authorization: str | None = Header(default=None
     owner = current_user(authorization)["user_id"]
     with closing(db()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
-        owned_session(conn, session_id, owner)
+        session = owned_session(conn, session_id, owner)
+        if not account_email_enabled(conn,owner) or not email_preference_enabled(session["consent_data_json"]):
+            raise HTTPException(409, "Assessment email is disabled.")
         if not public_app_url():
             raise HTTPException(409, "Secure report-link delivery is unavailable in this installation.")
         updated = conn.execute("""UPDATE report_jobs SET email_status='pending',email_attempts=0,next_email_at=0
@@ -264,6 +290,8 @@ def retry_email(session_id: str, authorization: str | None = Header(default=None
             (session_id, owner, session_id)).rowcount
         if not updated:
             raise HTTPException(409, "There is no failed delivery to retry.")
+        from report_lifecycle import reset_documents_for_retry
+        reset_documents_for_retry(conn,session_id,owner)
     wake_worker()
 
 @router.post("/{session_id}/cognitive-history/{source_id}")
